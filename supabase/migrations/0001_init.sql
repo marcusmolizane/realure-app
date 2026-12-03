@@ -7,8 +7,13 @@
 --   3. Dados nunca são sobrescritos sem rastro: toda alteração vai para audit_log (antes/depois).
 --   4. CPF é criptografado (pgcrypto) e só aparece mascarado; a chave fica no Supabase Vault.
 --   5. Arquivos (laudos e fotos) ficam em buckets privados, numa pasta por paciente.
+--
+-- Como aplicar: Supabase → SQL Editor → New query → colar este arquivo inteiro → Run.
+-- Roda numa transação única: se algo falhar, nada fica pela metade.
 
-create extension if not exists pgcrypto;
+begin;
+
+create extension if not exists pgcrypto with schema extensions;
 
 -- ───────────────────────────── Tipos
 create type user_role as enum ('paciente', 'profissional', 'admin');
@@ -267,7 +272,7 @@ create or replace function log_view(p_patient uuid, what text) returns void lang
 $$;
 
 -- ───────────────────────────── CPF criptografado
-create or replace function set_cpf(p_cpf text) returns void language plpgsql security definer set search_path = public, vault as $$
+create or replace function set_cpf(p_cpf text) returns void language plpgsql security definer set search_path = public, vault, extensions as $$
 declare k text;
 begin
   select decrypted_secret into k from vault.decrypted_secrets where name = 'cpf_key';
@@ -359,3 +364,35 @@ insert into analytes (id, name, grp, unit, ref_min, ref_max, ref_text) values
   ('tg','Triglicerídeos','Lipídios','mg/dL',0,149,'abaixo de 150'), ('tsh','TSH','Hormônios e vitaminas','µUI/mL',0.4,4,'0,4–4,0'),
   ('vitd','Vitamina D (25-OH)','Hormônios e vitaminas','ng/mL',30,100,'30–100'), ('b12','Vitamina B12','Hormônios e vitaminas','pg/mL',200,900,'200–900'),
   ('ferr','Ferritina','Hormônios e vitaminas','ng/mL',15,150,'15–150'), ('pcr','PCR ultrassensível','Inflamação','mg/L',0,3,'abaixo de 3');
+
+-- ───────────────────────────── Cadastro: cria o perfil quando alguém se registra no Supabase Auth
+-- O app envia nome, papel, registro profissional e consentimentos em options.data do signUp.
+create or replace function handle_new_user() returns trigger language plpgsql security definer set search_path = public as $$
+declare m jsonb := coalesce(new.raw_user_meta_data, '{}'::jsonb);
+        pro boolean := (m ->> 'role') = 'profissional';
+        v text := coalesce(m ->> 'consent_version', 'desconhecida');
+begin
+  insert into profiles (id, role, full_name)
+  values (new.id, case when pro then 'profissional'::user_role else 'paciente'::user_role end,
+          coalesce(nullif(trim(m ->> 'full_name'), ''), split_part(new.email, '@', 1)));
+  if pro then
+    insert into professionals (id, title, council, council_number, council_uf, specialty)
+    values (new.id, nullif(m ->> 'title', ''), coalesce(m ->> 'council', 'Outro'), coalesce(nullif(m ->> 'council_number', ''), new.id::text),
+            coalesce(nullif(m ->> 'council_uf', ''), 'SP'), nullif(m ->> 'specialty', ''));
+  end if;
+  insert into consents (user_id, type, version, granted) values (new.id, 'termos', v, true);
+  if m ? 'consent_dados_saude' then
+    insert into consents (user_id, type, version, granted) values (new.id, 'dados_saude', v, (m ->> 'consent_dados_saude')::boolean);
+  end if;
+  return new;
+end $$;
+create trigger on_auth_user_created after insert on auth.users for each row execute function handle_new_user();
+
+-- ───────────────────────────── Chave do CPF no Vault (gerada aqui, nunca sai do banco)
+do $$ begin
+  if not exists (select 1 from vault.secrets where name = 'cpf_key') then
+    perform vault.create_secret(encode(extensions.gen_random_bytes(32), 'hex'), 'cpf_key', 'Chave de criptografia do CPF');
+  end if;
+end $$;
+
+commit;
