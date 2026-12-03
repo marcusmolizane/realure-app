@@ -17,6 +17,12 @@ import Sono from './screens/Sono.jsx';
 import Dispositivos from './screens/Dispositivos.jsx';
 import Video from './screens/Video.jsx';
 import Comunidade from './screens/Comunidade.jsx';
+import Score from './screens/Score.jsx';
+import Privacidade from './screens/Privacidade.jsx';
+import Termos from './screens/Termos.jsx';
+import Pacientes from './screens/Pacientes.jsx';
+import Paciente from './screens/Paciente.jsx';
+import ProAgenda from './screens/ProAgenda.jsx';
 
 const ROUTES = {
   '/': [Inicio, 'Início'],
@@ -34,38 +40,53 @@ const ROUTES = {
   '/dispositivos': [Dispositivos, 'Anel e relógio'],
   '/video': [Video, 'Vídeo da semana'],
   '/comunidade': [Comunidade, 'Comunidade'],
+  '/score': [Score, 'Health Score'],
+  '/privacidade': [Privacidade, 'Privacidade'],
+  '/termos': [Termos, 'Termos e Privacidade'],
 };
-const NO_CHROME = ['/light'];
+/* Acesso do profissional de saúde: carteira de pacientes */
+const PRO_ROUTES = {
+  '/': [Pacientes, 'Pacientes'],
+  '/paciente': [Paciente, 'Paciente'],
+  '/agenda': [ProAgenda, 'Agenda'],
+  '/perfil': [Perfil, 'Perfil'],
+  '/privacidade': [Privacidade, 'Privacidade'],
+  '/termos': [Termos, 'Termos e Privacidade'],
+};
+const NO_CHROME = ['/light', '/termos'];
 
-const getPath = () => (location.hash.replace(/^#/, '') || '/').split('?')[0];
+const pathOf = (hash) => (hash.replace(/^#/, '') || '/').split('?')[0];
 
 export default function App() {
   const { user, toast } = useStore();
-  const [path, setPath] = useState(getPath);
+  const [hash, setHash] = useState(location.hash);
+  const path = pathOf(hash);
 
   useEffect(() => {
-    const on = () => setPath(getPath());
+    const on = () => setHash(location.hash);
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
 
-  const route = ROUTES[path] || ROUTES['/'];
+  const pro = user?.role === 'profissional';
+  const routes = pro ? PRO_ROUTES : ROUTES;
+  const route = routes[path] || routes['/'];
   const [Screen, title] = route;
 
   useEffect(() => {
     document.title = user ? `${title} · Realure` : 'Realure';
     // cada tela começa do topo
     document.querySelector('.scroll')?.scrollTo(0, 0);
-  }, [path, user, title]);
+  }, [hash, user, title]);
 
   return (
     <div className="app">
       {user ? (
         <>
-          <Screen key={path} />
-          {!NO_CHROME.includes(path) && <><Fab /><Nav path={ROUTES[path] ? path : '/'} /></>}
+          <Screen key={hash} />
+          {!NO_CHROME.includes(path) && <>{!pro && <Fab />}<Nav pro={pro} path={routes[path] ? path : '/'} /></>}
         </>
-      ) : <Login />}
+      ) : path === '/termos' ? <Termos /> : <Login />}
       {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   );

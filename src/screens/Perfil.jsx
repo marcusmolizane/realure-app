@@ -1,140 +1,220 @@
-import { useState } from 'react';
-import { useStore, useScreen, initials } from '../store.jsx';
-import { Icon, SwitchRow } from '../components/ui.jsx';
+import { useRef, useState } from 'react';
+import { useStore, useScreen, displayName } from '../store.jsx';
+import { Avatar, Field, Icon, SwitchRow } from '../components/ui.jsx';
+import { compressImage, blobToDataURL } from '../files.js';
+import { maskDate, validBirth, ageFrom, maskCPF, validCPF, hideCPF, maskPhone, validPhone, maskHeight, BLOOD_TYPES, COUNCILS, UFS } from '../format.js';
 
-const DEMO_PROFILE = { birth: '14/03/1984', phone: '(19) 9 ••••-••21', city: 'São João da Boa Vista – SP', job: 'Arquiteta' };
-const FIELDS = [
-  ['birth', 'Data de nascimento', 'dd/mm/aaaa'],
-  ['phone', 'Celular', '(00) 0 0000-0000'],
-  ['city', 'Cidade', 'Cidade – UF'],
-  ['job', 'Profissão', ''],
-];
 const PREFS = [
   { id: 'meds', label: 'Lembretes de medicação', hint: 'Notificação no horário de cada dose', def: true },
   { id: 'appts', label: 'Lembretes de consulta', hint: '24 h e 2 h antes', def: true },
-  { id: 'share', label: 'Compartilhar dados com a equipe', hint: 'Medições, humor e exames', def: true },
 ];
 
-function age(birth) {
-  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(birth || '');
-  if (!m) return '';
-  const b = new Date(+m[3], +m[2] - 1, +m[1]);
-  const n = new Date();
-  let a = n.getFullYear() - b.getFullYear();
-  if (n < new Date(n.getFullYear(), b.getMonth(), b.getDate())) a--;
-  return a > 0 && a < 130 ? ` (${a} anos)` : '';
+function KV({ k, v }) {
+  return <div className="kv"><span className="k">{k}</span><span className={'v' + (v ? '' : ' empty')}>{v || 'Não informado'}</span></div>;
+}
+
+/* Formulário de edição: um por seção */
+function EditSection({ title, fields, initial, validate, onSave, onCancel }) {
+  const [f, setF] = useState(initial);
+  const [err, setErr] = useState({});
+  const submit = (e) => {
+    e.preventDefault();
+    const errs = validate ? validate(f) : {};
+    setErr(errs);
+    if (Object.keys(errs).length === 0) onSave(f);
+  };
+  return (
+    <form className="card" onSubmit={submit} style={{ gap: 14 }} noValidate>
+      <h2 className="h2s">{title}</h2>
+      {fields.map((fd) => (
+        <Field key={fd.k} id={'e-' + fd.k} label={fd.label} hint={fd.hint} error={err[fd.k]}>
+          {fd.options ? (
+            <select id={'e-' + fd.k} className="input" value={f[fd.k] || ''} onChange={(e) => setF({ ...f, [fd.k]: e.target.value })}>
+              <option value="">Selecione</option>
+              {fd.options.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          ) : fd.area ? (
+            <textarea id={'e-' + fd.k} className="input" rows={2} value={f[fd.k] || ''} placeholder={fd.ph} onChange={(e) => setF({ ...f, [fd.k]: e.target.value })} />
+          ) : (
+            <input id={'e-' + fd.k} className="input" value={f[fd.k] || ''} placeholder={fd.ph} inputMode={fd.mode} autoComplete={fd.ac || 'off'}
+              onChange={(e) => setF({ ...f, [fd.k]: fd.mask ? fd.mask(e.target.value) : e.target.value })} />
+          )}
+        </Field>
+      ))}
+      <div style={{ display: 'flex', gap: 8 }}>
+        <button type="button" className="btn ghost flex1" onClick={onCancel}>Cancelar</button>
+        <button type="submit" className="btn flex1">Salvar</button>
+      </div>
+    </form>
+  );
+}
+
+function Section({ title, onEdit, children, note }) {
+  return (
+    <section className="card list" style={{ padding: '6px 16px' }}>
+      <div className="between" style={{ margin: '8px 0 0' }}>
+        <h2 className="h2s">{title}</h2>
+        {onEdit && <button type="button" onClick={onEdit} style={{ background: 'none', border: 'none', fontSize: 13, fontWeight: 600, minHeight: 36, padding: '0 0 0 12px' }}>Editar</button>}
+      </div>
+      {children}
+      {note && <p className="note" style={{ padding: '4px 0 12px' }}>{note}</p>}
+    </section>
+  );
 }
 
 export default function Perfil() {
   const { user, updateUser, logout, resetData, showToast } = useStore();
   const [prefs, setPrefs] = useScreen('prefs');
-  const [editing, setEditing] = useState(false);
-  const profile = { ...(user.demo ? DEMO_PROFILE : {}), ...(user.profile || {}) };
-  const [form, setForm] = useState({});
+  const [editing, setEditing] = useState(null);
+  const fileRef = useRef(null);
+  const isPro = user.role === 'profissional';
+  const p = user.profile || {};
+  const h = user.health || {};
+  const em = user.emergency || {};
+  const pro = user.pro || {};
+  const shareConsent = [...(user.consents || [])].reverse().find((c) => c.type === 'dados_saude');
 
-  const startEdit = () => { setForm({ name: user.name, ...profile }); setEditing(true); };
-  const save = (e) => {
-    e.preventDefault();
-    if (!form.name || form.name.trim().length < 2) return showToast('Informe seu nome.');
-    const { name, ...rest } = form;
-    updateUser({ name: name.trim(), profile: rest });
-    setEditing(false);
-    showToast('Cadastro atualizado.');
+  const save = (key, label) => (vals) => {
+    updateUser((u) => (key === 'root' ? { ...u, name: vals.name.trim() } : { ...u, [key]: { ...(u[key] || {}), ...vals } }));
+    setEditing(null);
+    showToast(label + ' atualizado.');
   };
 
+  const onPhoto = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const blob = await compressImage(file, 320, 0.85, true);
+      updateUser({ photo: await blobToDataURL(blob) });
+      showToast('Foto atualizada.');
+    } catch (err) { showToast(err.message); }
+  };
+
+  const setShare = (v) => updateUser((u) => ({ ...u, consents: [...(u.consents || []), { type: 'dados_saude', version: '2026-12-v1', granted: v, at: new Date().toISOString() }] }));
+
+  const age = ageFrom(p.birth);
   const since = new Date(user.createdAt || Date.now()).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }).replace(' de ', '/');
-  const personal = [
-    ['Data de nascimento', profile.birth ? profile.birth + age(profile.birth) : null],
-    ['CPF', user.demo ? '•••.•••.•••-12' : null],
-    ['Celular', profile.phone],
-    ['E-mail', user.email],
-    ['Cidade', profile.city],
-    ['Profissão', profile.job],
+
+  const personalFields = [
+    { k: 'name', label: 'Nome completo', ac: 'name' },
+    { k: 'birth', label: 'Data de nascimento', ph: 'dd/mm/aaaa', mask: maskDate, mode: 'numeric', ac: 'bday' },
+    ...(isPro ? [] : [{ k: 'cpf', label: 'CPF', ph: '000.000.000-00', mask: maskCPF, mode: 'numeric', hint: 'Guardado com criptografia; na tela aparece mascarado.' }]),
+    { k: 'phone', label: 'Celular com DDD', ph: '(00) 00000-0000', mask: maskPhone, mode: 'tel', ac: 'tel' },
+    { k: 'city', label: 'Cidade', ph: 'Cidade – UF', ac: 'address-level2' },
+    ...(isPro ? [] : [{ k: 'job', label: 'Profissão' }]),
   ];
-  const health = [['Altura', '1,64 m'], ['Tipo sanguíneo', 'O+'], ['Alergias', 'Nenhuma informada'], ['Condições prévias', 'Ver prontuário'], ['Convênio', 'Particular']];
+  const validatePersonal = (f) => {
+    const e = {};
+    if (!f.name || f.name.trim().length < 3) e.name = 'Informe o nome completo.';
+    if (f.birth && !validBirth(f.birth)) e.birth = 'Data inválida. Use dd/mm/aaaa.';
+    if (f.cpf && !validCPF(f.cpf)) e.cpf = 'CPF inválido. Confira os números.';
+    if (f.phone && !validPhone(f.phone)) e.phone = 'Informe DDD + número, ex.: (19) 99876-5421.';
+    return e;
+  };
 
   return (
     <div className="screen">
       <main className="scroll" style={{ paddingTop: 'calc(20px + var(--safe-top))' }}>
         <a href="#/" className="back" aria-label="Voltar" style={{ marginLeft: -12 }}><Icon.back /></a>
         <header style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, paddingBottom: 4, textAlign: 'center' }}>
-          <div aria-hidden="true" className="avatar serif" style={{ width: 80, height: 80, fontSize: 36 }}>{initials(user.name)}</div>
-          <span className="eyebrow">Paciente Realure</span>
-          <h1 className="h1" style={{ fontSize: 32 }}>{user.name}</h1>
+          <button type="button" onClick={() => fileRef.current?.click()} aria-label="Alterar foto" style={{ position: 'relative', background: 'none', border: 'none', padding: 0 }}>
+            <Avatar user={user} size={96} serif fontSize={40} />
+            <span style={{ position: 'absolute', right: -2, bottom: -2, width: 34, height: 34, borderRadius: 17, background: '#fff', border: '1px solid var(--line)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 2px 6px rgba(22,21,18,0.12)' }}>
+              <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#161512" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
+            </span>
+          </button>
+          <input ref={fileRef} type="file" accept="image/*" hidden onChange={onPhoto} />
+          {user.photo && <button type="button" onClick={() => updateUser({ photo: null })} style={{ background: 'none', border: 'none', fontSize: 12, color: 'var(--olive)', padding: 4 }}>Remover foto</button>}
+          <span className="eyebrow">{isPro ? 'Profissional de saúde' : 'Paciente Realure'}</span>
+          <h1 className="h1" style={{ fontSize: 32 }}>{displayName(user)}</h1>
           <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-            Paciente desde {user.demo ? 'junho/2026' : since}{profile.city ? ' · ' + profile.city.split(' – ')[0] : ''}
+            {isPro ? `${pro.specialty || 'Especialidade não informada'}${pro.number ? ` · ${pro.council} ${pro.number}/${pro.uf}` : ''}` : `Paciente desde ${user.demo ? 'junho/2026' : since}${p.city ? ' · ' + p.city.split(' – ')[0] : ''}`}
           </p>
-          {!editing && <button type="button" className="btn ghost sm" style={{ borderRadius: 999, marginTop: 4, padding: '0 18px', fontSize: 14 }} onClick={startEdit}>Editar cadastro</button>}
         </header>
 
-        {editing ? (
-          <form className="card" onSubmit={save} style={{ gap: 14 }}>
-            <h2 className="h2s">Editar cadastro</h2>
-            <div className="field">
-              <label htmlFor="p-name">Nome completo</label>
-              <input id="p-name" className="input" value={form.name || ''} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-            </div>
-            {FIELDS.map(([k, label, ph]) => (
-              <div className="field" key={k}>
-                <label htmlFor={'p-' + k}>{label}</label>
-                <input id={'p-' + k} className="input" placeholder={ph} value={form[k] || ''} onChange={(e) => setForm({ ...form, [k]: e.target.value })} />
-              </div>
-            ))}
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" className="btn ghost flex1" onClick={() => setEditing(false)}>Cancelar</button>
-              <button type="submit" className="btn flex1">Salvar</button>
-            </div>
-          </form>
+        {editing === 'personal' ? (
+          <EditSection title="Dados pessoais" fields={personalFields} initial={{ name: user.name, ...p }} validate={validatePersonal}
+            onSave={(v) => { const { name, ...rest } = v; updateUser((u) => ({ ...u, name: name.trim(), profile: { ...(u.profile || {}), ...rest } })); setEditing(null); showToast('Dados pessoais atualizados.'); }}
+            onCancel={() => setEditing(null)} />
         ) : (
-          <section aria-label="Dados pessoais" className="card list" style={{ padding: '6px 16px' }}>
-            <h2 className="h2s" style={{ margin: '12px 0 4px' }}>Dados pessoais</h2>
-            {personal.map(([k, v]) => (
-              <div key={k} className="between sep-row" style={{ gap: 12 }}>
-                <span className="muted" style={{ fontSize: 14 }}>{k}</span>
-                <span style={{ fontSize: 14, fontWeight: 500, textAlign: 'right', color: v ? 'var(--ink)' : '#8F8A70' }}>{v || 'Não informado'}</span>
-              </div>
-            ))}
-          </section>
+          <Section title="Dados pessoais" onEdit={() => setEditing('personal')}>
+            <KV k="Data de nascimento" v={p.birth ? p.birth + (age != null ? ` (${age} anos)` : '') : ''} />
+            {!isPro && <KV k="CPF" v={hideCPF(p.cpf)} />}
+            <KV k="Celular" v={p.phone} />
+            <KV k="E-mail" v={user.email} />
+            <KV k="Cidade" v={p.city} />
+            {!isPro && <KV k="Profissão" v={p.job} />}
+          </Section>
         )}
 
-        <section aria-label="Dados de saúde" className="card list" style={{ padding: '6px 16px' }}>
-          <h2 className="h2s" style={{ margin: '12px 0 4px' }}>Dados de saúde</h2>
-          {health.map(([k, v]) => (
-            <div key={k} className="between sep-row" style={{ gap: 12 }}>
-              <span className="muted" style={{ fontSize: 14 }}>{k}</span>
-              <span style={{ fontSize: 14, fontWeight: 500, textAlign: 'right' }}>{v}</span>
-            </div>
-          ))}
-          <p className="note" style={{ padding: '4px 0 12px' }}>Dados ilustrativos nesta versão de teste.</p>
-        </section>
+        {isPro && (editing === 'pro' ? (
+          <EditSection title="Registro profissional" initial={pro} onCancel={() => setEditing(null)} onSave={save('pro', 'Registro')}
+            validate={(f) => (f.number && !/^\d{3,8}$/.test(f.number) ? { number: 'Somente números.' } : {})}
+            fields={[{ k: 'title', label: 'Tratamento', options: ['Dr.', 'Dra.', 'Nutri.', 'Psic.', 'Enf.', 'Prof.'] }, { k: 'council', label: 'Conselho', options: COUNCILS }, { k: 'number', label: 'Número do registro', mode: 'numeric' }, { k: 'uf', label: 'UF', options: UFS }, { k: 'specialty', label: 'Especialidade' }]} />
+        ) : (
+          <Section title="Registro profissional" onEdit={() => setEditing('pro')}>
+            <KV k="Conselho" v={pro.council && pro.number ? `${pro.council} ${pro.number}/${pro.uf || ''}` : ''} />
+            <KV k="Especialidade" v={pro.specialty} />
+          </Section>
+        ))}
 
-        {user.demo && (
-          <section aria-label="Contato de emergência" className="card" style={{ gap: 4 }}>
-            <h2 className="h2s" style={{ marginBottom: 4 }}>Contato de emergência</h2>
-            <span style={{ fontSize: 15, fontWeight: 500 }}>Marcos Souza · cônjuge</span>
-            <span className="muted" style={{ fontSize: 14 }}>(19) 9 ••••-••48</span>
-          </section>
-        )}
+        {!isPro && (editing === 'health' ? (
+          <EditSection title="Dados de saúde" initial={h} onCancel={() => setEditing(null)} onSave={save('health', 'Dados de saúde')}
+            validate={(f) => { const v = parseFloat((f.height || '').replace(',', '.')); return f.height && !(v >= 1 && v <= 2.3) ? { height: 'Informe em metros, ex.: 1,64.' } : {}; }}
+            fields={[
+              { k: 'height', label: 'Altura (m)', ph: '1,64', mask: maskHeight, mode: 'numeric' },
+              { k: 'blood', label: 'Tipo sanguíneo', options: BLOOD_TYPES },
+              { k: 'allergies', label: 'Alergias', area: true, ph: 'Medicamentos, alimentos… ou "Nenhuma"' },
+              { k: 'conditions', label: 'Condições prévias', area: true, ph: 'Ex.: hipertensão, hipotireoidismo' },
+              { k: 'insurance', label: 'Convênio', ph: 'Particular ou nome do convênio' },
+            ]} />
+        ) : (
+          <Section title="Dados de saúde" onEdit={() => setEditing('health')}>
+            <KV k="Altura" v={h.height ? h.height + ' m' : ''} />
+            <KV k="Tipo sanguíneo" v={h.blood} />
+            <KV k="Alergias" v={h.allergies} />
+            <KV k="Condições prévias" v={h.conditions} />
+            <KV k="Convênio" v={h.insurance} />
+          </Section>
+        ))}
+
+        {!isPro && (editing === 'emergency' ? (
+          <EditSection title="Contato de emergência" initial={em} onCancel={() => setEditing(null)} onSave={save('emergency', 'Contato de emergência')}
+            validate={(f) => (f.phone && !validPhone(f.phone) ? { phone: 'Informe DDD + número.' } : {})}
+            fields={[{ k: 'name', label: 'Nome' }, { k: 'relation', label: 'Parentesco ou relação', ph: 'Ex.: cônjuge, mãe' }, { k: 'phone', label: 'Celular com DDD', ph: '(00) 00000-0000', mask: maskPhone, mode: 'tel' }]} />
+        ) : (
+          <Section title="Contato de emergência" onEdit={() => setEditing('emergency')}>
+            <KV k="Nome" v={em.name ? em.name + (em.relation ? ' · ' + em.relation.toLowerCase() : '') : ''} />
+            <KV k="Celular" v={em.phone} />
+          </Section>
+        ))}
 
         <section aria-label="Preferências" className="card list" style={{ padding: '6px 16px' }}>
           <h2 className="h2s" style={{ margin: '12px 0 4px' }}>Preferências e privacidade</h2>
-          {PREFS.map((d) => {
+          {!isPro && PREFS.map((d) => {
             const on = prefs[d.id] === undefined ? d.def : prefs[d.id];
             return <SwitchRow key={d.id} label={d.label} hint={d.hint} on={on} onChange={(v) => setPrefs({ [d.id]: v })} />;
           })}
+          {!isPro && <SwitchRow label="Compartilhar dados com minha equipe" hint={shareConsent ? `Consentimento LGPD ${shareConsent.granted ? 'dado' : 'revogado'} em ${new Date(shareConsent.at).toLocaleDateString('pt-BR')}` : 'Medições, humor, exames e fotos'} on={!!shareConsent?.granted} onChange={setShare} />}
+          <p className="note" style={{ padding: '8px 0 12px' }}>
+            {isPro ? 'Você vê apenas pacientes que autorizaram o compartilhamento com a equipe. Cada acesso a dados de pacientes é registrado.' : 'Sem o compartilhamento, sua equipe não vê seus registros no app. Você pode mudar quando quiser.'}
+          </p>
         </section>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {[['#/dispositivos', 'Anel e relógio conectados'], ['#/plano', 'Meus planos'], ['#/objetivos', 'Meus objetivos']].map(([href, label]) => (
+          {(isPro ? [] : [['#/dispositivos', 'Anel e relógio conectados'], ['#/plano', 'Meus planos'], ['#/objetivos', 'Meus objetivos']]).concat([['#/privacidade', 'Privacidade e meus dados (LGPD)']]).map(([href, label]) => (
             <a key={href} href={href} className="between" style={{ minHeight: 48, padding: '0 16px', borderRadius: 14, background: '#fff', border: '1px solid var(--line)', textDecoration: 'none', fontSize: 15, fontWeight: 500 }}>{label}<Icon.chevron /></a>
           ))}
-          <button type="button" className="btn lg" style={{ background: 'transparent', color: 'var(--olive)', fontWeight: 500 }}
-            onClick={() => { if (confirm('Apagar seus registros (água, humor, treinos, agendamentos…) deste aparelho?')) { resetData(); showToast('Registros apagados.'); } }}>
-            Apagar meus registros deste aparelho
-          </button>
+          {!isPro && (
+            <button type="button" className="btn lg" style={{ background: 'transparent', color: 'var(--olive)', fontWeight: 500 }}
+              onClick={() => { if (confirm('Apagar seus registros (água, humor, treinos, agendamentos, exames lançados…) deste aparelho?')) { resetData(); showToast('Registros apagados.'); } }}>
+              Apagar meus registros deste aparelho
+            </button>
+          )}
           <button type="button" className="btn lg" style={{ background: 'transparent', color: '#A12D2D' }} onClick={logout}>Sair da conta</button>
         </div>
-        <p className="note" style={{ textAlign: 'center' }}>realure · ecossistema de bem-estar · versão de teste 0.1</p>
+        <p className="note" style={{ textAlign: 'center' }}>realure · versão de teste {__APP_VERSION__}</p>
       </main>
     </div>
   );

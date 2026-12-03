@@ -1,7 +1,7 @@
 // Service worker do Realure: deixa o app abrir sem internet.
 // Páginas: tenta a rede primeiro (para pegar versões novas) e cai no cache se estiver offline.
 // Arquivos estáticos e fontes: usa o cache e atualiza em segundo plano.
-const CACHE = 'realure-v1';
+const CACHE = 'realure-v2';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './manifest.webmanifest'])));

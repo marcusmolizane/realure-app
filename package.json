@@ -1,6 +1,6 @@
 {
   "name": "realure-app",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Realure — app da paciente (PWA)",
   "scripts": {
     "dev": "vite --host",

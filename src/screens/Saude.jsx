@@ -1,5 +1,6 @@
 import { useScreen } from '../store.jsx';
 import { Top } from '../components/ui.jsx';
+import BodyPhotos from '../components/BodyPhotos.jsx';
 
 const MONTHS = ['Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov'];
 const SERIES = {
@@ -26,11 +27,11 @@ const HISTORY = [
 
 export function HealthTabs({ current }) {
   return (
-    <div className="seg" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
-      {[['#/saude', 'Corpo'], ['#/exames', 'Exames'], ['#/sono', 'Sono']].map(([href, label]) => (
+    <nav aria-label="Áreas da saúde" className="seg scrollable">
+      {[['#/saude', 'Corpo'], ['#/exames', 'Exames'], ['#/sono', 'Sono'], ['#/hidratacao', 'Hidratação'], ['#/exercicios', 'Exercícios']].map(([href, label]) => (
         <a key={href} href={href} className={current === href ? 'on' : ''} aria-current={current === href ? 'page' : undefined}>{label}</a>
       ))}
-    </div>
+    </nav>
   );
 }
 
@@ -80,6 +81,8 @@ export default function Saude() {
             ))}
           </div>
         </section>
+
+        <BodyPhotos />
 
         <section aria-label="Última bioimpedância" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div className="between" style={{ alignItems: 'baseline' }}>

@@ -1,4 +1,4 @@
-import { useScreen, useDaily } from '../store.jsx';
+import { useScreen, useDayMap } from '../store.jsx';
 import { Icon, Ring, Top, useSoon } from '../components/ui.jsx';
 
 const HOME = { tag: 'Em casa', cls: '' };
@@ -24,7 +24,7 @@ const hm = (iso) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit',
 
 export default function Tratamento() {
   const [s, set] = useScreen('tratamento');
-  const [meds, setMeds] = useDaily('medsToday');
+  const [meds, setMeds] = useDayMap('medsToday');
   const soon = useSoon();
   const tab = s.tab || 'next';
   const takenMap = meds.taken || {};

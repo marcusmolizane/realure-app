@@ -1,11 +1,15 @@
-import { useScreen, useDaily } from '../store.jsx';
-import { Bars, Ring, Switch, TopBack } from '../components/ui.jsx';
+import { useStore } from '../store.jsx';
+import { useScreen, useDayMap, daysAgoKey } from '../store.jsx';
+import { Bars, Ring, Switch, Top } from '../components/ui.jsx';
+import { HealthTabs } from './Saude.jsx';
 import { WATER_GOAL, fmtL, nowHM } from '../data.js';
 
-const PAST = [['Ter', 2700], ['Qua', 2400], ['Qui', 2650], ['Sex', 2900], ['Sáb', 2600], ['Dom', 2750]];
+const DEMO_PAST = [2700, 2400, 2650, 2900, 2600, 2750];
+const WD = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
 export default function Hidratacao() {
-  const [water, setWater] = useDaily('water');
+  const { user } = useStore();
+  const [water, setWater, map] = useDayMap('water');
   const [s, set] = useScreen('hidratacao');
   const log = water.log || [];
   const total = log.reduce((a, l) => a + l.ml, 0);
@@ -21,15 +25,22 @@ export default function Hidratacao() {
     return n > 20 ? 'amanhã às 08:00' : 'às ' + String(n).padStart(2, '0') + ':00';
   })();
 
-  const week = [...PAST, ['Hoje', total]].map(([d, v]) => ({
+  // Últimos 7 dias a partir do histórico salvo (na conta de demonstração, dias sem registro usam valores ilustrativos)
+  const past = [6, 5, 4, 3, 2, 1].map((n, i) => {
+    const k = daysAgoKey(n);
+    const v = map[k] ? (map[k].log || []).reduce((a, l) => a + l.ml, 0) : user.demo ? DEMO_PAST[i] : 0;
+    return [WD[new Date(k + 'T12:00').getDay()], v];
+  });
+  const hit = past.filter(([, v]) => v >= WATER_GOAL).length + (total >= WATER_GOAL ? 1 : 0);
+  const week = [...past, ['Hoje', total]].map(([d, v]) => ({
     label: d, text: fmtL(v, 1), h: Math.round((Math.min(v, 3200) / 3200) * 120),
     color: d === 'Hoje' ? '#D9CC85' : v >= WATER_GOAL ? '#5B5638' : '#BDB79B',
   }));
 
   return (
     <div className="screen">
-      <TopBack eyebrow="Pilar Body" title="Hidratação" />
-      <main className="scroll" style={{ paddingTop: 8 }}>
+      <Top eyebrow="Pilar Body" title="Hidratação"><HealthTabs current="#/hidratacao" /></Top>
+      <main className="scroll">
         <section aria-label="Hidratação de hoje" className="hero" style={{ alignItems: 'center', gap: 16 }}>
           <div style={{ position: 'relative', width: 168, height: 168 }}>
             <Ring pct={pct} size={168} width={2.6} label={`Hidratação de hoje: ${fmtL(total)} de 2,6 litros`} />
@@ -78,10 +89,10 @@ export default function Hidratacao() {
         <section aria-label="Histórico de 7 dias" className="card">
           <div className="between" style={{ alignItems: 'baseline' }}>
             <h2 className="h2">Últimos 7 dias</h2>
-            <span className="pill">{5 + (total >= WATER_GOAL ? 1 : 0)} de 7 dias na meta</span>
+            <span className="pill">{hit} de 7 dias na meta</span>
           </div>
           <Bars items={week} height={140} goalPx={Math.round((WATER_GOAL / 3200) * 120)} />
-          <p className="note">Linha tracejada: meta de 2,6 L · média de novembro 2,45 L/dia</p>
+          <p className="note">Linha tracejada: meta de 2,6 L</p>
         </section>
       </main>
     </div>

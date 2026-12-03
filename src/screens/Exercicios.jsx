@@ -1,5 +1,6 @@
 import { useScreen } from '../store.jsx';
-import { Bars, Icon, TopBack } from '../components/ui.jsx';
+import { Bars, Icon, Top } from '../components/ui.jsx';
+import { HealthTabs } from './Saude.jsx';
 
 const BASE = [
   { type: 'Musculação', name: 'Musculação · Treino A', date: 'Seg, 30/11', stats: '52 min · 286 kcal · FC média 118 bpm', src: 'Apple Watch' },
@@ -38,7 +39,7 @@ export default function Exercicios() {
 
   return (
     <div className="screen">
-      <TopBack eyebrow="Pilar Fitness" title="Seus treinos" />
+      <Top eyebrow="Pilar Fitness" title="Exercícios"><HealthTabs current="#/exercicios" /></Top>
       <main className="scroll" style={{ paddingTop: 8 }}>
         <section aria-label="Últimos 7 dias" className="hero" style={{ padding: 18 }}>
           <div className="between" style={{ alignItems: 'baseline' }}>

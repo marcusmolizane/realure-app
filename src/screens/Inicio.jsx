@@ -1,14 +1,30 @@
-import { useStore, useDaily, useScreen, firstName, initials } from '../store.jsx';
-import { Flower, Icon } from '../components/ui.jsx';
+import { useEffect } from 'react';
+import { useStore, useDayMap, useScreen, firstName, todayKey } from '../store.jsx';
+import { Avatar, Flower, Icon, Ring } from '../components/ui.jsx';
+import { patientScore } from '../patient.js';
+import { labSeries, latestLabs, labStatus, ANALYTE, fmtDateShort } from '../clinical.js';
 import { WATER_GOAL, fmtL, todayLong, TODAY_MED, upcomingAppointments, apptDM } from '../data.js';
 
-const MOODS = ['Exausta', 'Cansada', 'Ok', 'Bem', 'Ótima'];
+import { MOODS } from '../clinical.js';
 
 export default function Inicio() {
-  const { user } = useStore();
-  const [meds, setMeds] = useDaily('medsToday');
-  const [mood, setMood] = useDaily('mood');
-  const [water] = useDaily('water');
+  const { user, data, setScreen } = useStore();
+  const [meds, setMeds] = useDayMap('medsToday');
+  const [mood, setMood] = useDayMap('mood');
+  const [water] = useDayMap('water');
+  const [labs] = useScreen('labs');
+  const hs = patientScore(user, data);
+  const latest = latestLabs(labSeries(labs));
+  const offRange = latest.filter((r) => labStatus(r.analyte, r.value) !== 'ok');
+  const lastLab = latest.reduce((m, r) => (r.date > m ? r.date : m), '');
+  const focus = hs.parts.filter((p) => p.available).sort((a, b) => (100 - b.score) * b.weight - (100 - a.score) * a.weight)[0];
+
+  // guarda o score do dia para o histórico de evolução
+  useEffect(() => {
+    if (hs.score == null) return;
+    const k = todayKey();
+    if (data.scoreLog?.[k] !== hs.score) setScreen('scoreLog', { [k]: hs.score });
+  }, [hs.score]); // eslint-disable-line
   const [agenda] = useScreen('agenda');
   const [ex] = useScreen('exercicios');
 
@@ -29,14 +45,27 @@ export default function Inicio() {
           <h1 className="h1">Olá, {firstName(user.name)}</h1>
           <p className="muted" style={{ margin: 0, fontSize: 13 }}>{todayLong()}</p>
         </div>
-        <a href="#/perfil" aria-label="Abrir perfil" className="avatar" style={{ width: 48, height: 48, fontSize: 17, textDecoration: 'none', color: 'var(--ink)' }}>{initials(user.name)}</a>
+        <a href="#/perfil" aria-label="Abrir perfil" style={{ textDecoration: 'none', color: 'var(--ink)' }}><Avatar user={user} size={48} fontSize={17} /></a>
       </header>
 
       <main className="scroll tight">
-        <section aria-label="Próxima consulta" className="hero">
+        <a href="#/score" aria-label={`Health Score ${hs.score ?? 'sem dados'}. Ver detalhes`} className="hero" style={{ flexDirection: 'row', alignItems: 'center', gap: 16, textDecoration: 'none', color: 'inherit' }}>
+          <div style={{ position: 'relative', width: 96, height: 96, flexShrink: 0 }}>
+            <Ring pct={hs.score || 0} size={96} width={2.4} label="" />
+            <span className="serif" style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 38 }}>{hs.score ?? '—'}</span>
+          </div>
+          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <span style={{ fontSize: 12, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--olive)' }}>Health Score</span>
+            <span className="serif" style={{ fontSize: 26, lineHeight: 1.05 }}>{hs.band ? hs.band.label : 'Registre seus dados'}</span>
+            <span className="muted" style={{ fontSize: 13, lineHeight: 1.35 }}>{focus ? `Foco: ${focus.label.toLowerCase()} · ${focus.score}/100` : 'Água, humor e exames já contam.'}</span>
+          </div>
+          <Icon.chevron />
+        </a>
+
+        <section aria-label="Próxima consulta" className="card" style={{ background: '#fff' }}>
           <div className="between">
             <span style={{ fontSize: 12, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--olive)' }}>Próxima consulta</span>
-            {next && <span className="pill white" style={{ fontWeight: 500 }}>{next.mode}</span>}
+            {next && <span className="pill" style={{ fontWeight: 500 }}>{next.mode}</span>}
           </div>
           {next ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -47,8 +76,8 @@ export default function Inicio() {
             <p className="serif" style={{ margin: 0, fontSize: 28, lineHeight: 1.1 }}>Nenhuma consulta marcada</p>
           )}
           <div style={{ display: 'flex', gap: 8 }}>
-            <a href="#/agenda" className="btn white flex1">Ver agenda</a>
-            <a href="#/agenda" className="btn soft-ghost flex1">{next ? 'Reagendar' : 'Agendar'}</a>
+            <a href="#/agenda" className="btn flex1">Ver agenda</a>
+            <a href="#/agenda" className="btn ghost flex1">{next ? 'Reagendar' : 'Agendar'}</a>
           </div>
         </section>
 
@@ -138,8 +167,8 @@ export default function Inicio() {
 
         <div className="grid2">
           <a href="#/exames" style={{ background: 'var(--peach)', borderRadius: 18, padding: 14, display: 'flex', flexDirection: 'column', gap: 6, textDecoration: 'none', minHeight: 96 }}>
-            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--peach-ink)' }}>Exames · 10/11</span>
-            <span style={{ fontSize: 14, fontWeight: 600 }}>1 indicador abaixo da referência</span>
+            <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--peach-ink)' }}>Exames{lastLab ? ' · ' + fmtDateShort(lastLab) : ''}</span>
+            <span style={{ fontSize: 14, fontWeight: 600 }}>{offRange.length ? `${offRange.length} fora da referência: ${offRange.slice(0, 2).map((r) => ANALYTE[r.analyte].name.split(' (')[0]).join(', ')}` : 'Todos na faixa de referência'}</span>
           </a>
           <a href="#/plano" style={{ background: 'var(--butter)', borderRadius: 18, padding: 14, display: 'flex', flexDirection: 'column', gap: 6, textDecoration: 'none', minHeight: 96 }}>
             <span style={{ fontSize: 12, fontWeight: 600 }}>Plano Semestral</span>

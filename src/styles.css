@@ -140,3 +140,24 @@ input { font-family: var(--sans); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+select.input { appearance: none; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%235B5638' stroke-width='2'/%3E%3C/svg%3E") no-repeat right 16px center; padding-right: 40px; }
+textarea.input { font-family: inherit;  padding: 12px 16px; line-height: 1.4; resize: vertical; }
+.check { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; line-height: 1.45; color: var(--olive-dk); }
+.check input { width: 20px; height: 20px; margin: 0; flex-shrink: 0; accent-color: #5B5638; }
+.kv { display: flex; justify-content: space-between; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
+.kv:last-child { border-bottom-color: transparent; }
+.kv .k { font-size: 14px; color: var(--olive); }
+.kv .v { font-size: 14px; font-weight: 500; text-align: right; }
+.kv .v.empty { color: #8F8A70; font-weight: 400; }
+.seg.scrollable { display: flex; overflow-x: auto; scrollbar-width: none; }
+.seg.scrollable::-webkit-scrollbar { display: none; }
+.seg.scrollable > * { flex: 1 0 auto; padding: 0 9px; font-size: 13px; }
+.sheet-bg { position: absolute; inset: 0; z-index: 30; background: rgba(22,21,18,0.35); display: flex; align-items: flex-end; animation: fade .15s; }
+.sheet { width: 100%; max-height: 88%; overflow-y: auto; background: var(--cream); border-radius: 24px 24px 0 0; padding: 20px 20px calc(24px + var(--safe-bottom)); display: flex; flex-direction: column; gap: 14px; animation: up .2s ease-out; }
+@keyframes fade { from { opacity: 0; } }
+@keyframes up { from { transform: translateY(40px); opacity: 0; } }
+.file-tile { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--line-soft); }
+.file-tile:last-child { border-bottom-color: transparent; }
+.thumb { width: 48px; height: 48px; border-radius: 10px; background: var(--beige); flex-shrink: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: var(--olive-dk); }
+.thumb img { width: 100%; height: 100%; object-fit: cover; }

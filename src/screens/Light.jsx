@@ -1,20 +1,41 @@
 import { useEffect, useRef, useState } from 'react';
-import { useStore, useScreen, useDaily, firstName } from '../store.jsx';
+import { useStore, useScreen, useDayMap, firstName } from '../store.jsx';
 import { Flower, Icon, useSoon } from '../components/ui.jsx';
 import { WATER_GOAL, fmtL, greeting, upcomingAppointments, apptDM } from '../data.js';
+import { ANALYTE, fmtDate, fmtVal, labSeries, labStatus } from '../clinical.js';
+import { patientScore } from '../patient.js';
+import { aiAvailable, chatLight } from '../ai.js';
+
+/* Resumo dos exames em linguagem simples, a partir dos resultados salvos */
+function examSummary(labs) {
+  const series = labSeries(labs);
+  const rows = Object.entries(series).map(([id, list]) => ({ a: ANALYTE[id], list, last: list.at(-1), prev: list.at(-2) })).filter((r) => r.a);
+  const off = rows.filter((r) => labStatus(r.a.id, r.last.value) !== 'ok');
+  const better = rows.filter((r) => r.prev && labStatus(r.a.id, r.prev.value) !== 'ok' && labStatus(r.a.id, r.last.value) === 'ok');
+  const last = rows.reduce((m, r) => (r.last.date > m ? r.last.date : m), '');
+  let t = `Na sua coleta mais recente (${fmtDate(last)}), ${rows.length - off.length} de ${rows.length} indicadores estão na faixa de referência.`;
+  if (better.length) t += ` Voltaram para a faixa: ${better.map((r) => `${r.a.name.toLowerCase()} (${fmtVal(r.prev.value)} → ${fmtVal(r.last.value)} ${r.a.unit})`).join(', ')}.`;
+  if (off.length) t += ` Merece atenção: ${off.map((r) => `${r.a.name.toLowerCase()} em ${fmtVal(r.last.value)} ${r.a.unit} (referência ${r.a.refText})`).join(', ')}. Leve isso para a sua equipe na próxima consulta.`;
+  return t + ' Toque em cada indicador na aba Exames para ver a evolução.';
+}
 
 const REPLIES = {
   'Como estou evoluindo?': 'Desde junho você reduziu 7,7 kg de gordura e manteve sua massa magra, que é exatamente o que a equipe busca. Sua cintura diminuiu 9 cm. Quer abrir o gráfico em Saúde?',
   'Ideias de jantar leve': 'Dentro do seu plano alimentar: omelete de 2 ovos com espinafre e salada, ou peixe grelhado com legumes. Confirme as porções com sua nutricionista no retorno.',
   'Estou ansiosa hoje': 'Obrigado por me contar. Quer fazer 3 minutos de respiração guiada agora? Se a ansiedade continuar, posso avisar sua psicóloga para antecipar a próxima sessão.',
+  'Como estão meus exames?': null,
+  'Ler um exame novo': null,
+  'Meu Health Score': null,
   'Preparar perguntas para a consulta': 'Separei 3 pontos para o seu retorno com o Dr. Frederico: sua vitamina D (24 ng/mL, abaixo da referência), as 2 noites de sono curto desta semana e a renovação do plano. Quer incluir mais algum?',
 };
 const FALLBACK = 'Anotado. Vou considerar isso no seu acompanhamento e, se for algo clínico, encaminho para sua equipe.';
 
 export default function Light() {
-  const { user } = useStore();
+  const { user, data } = useStore();
   const [s, set] = useScreen('light');
-  const [water] = useDaily('water');
+  const [water] = useDayMap('water');
+  const [labs] = useScreen('labs');
+  const [thinking, setThinking] = useState(false);
   const [agenda] = useScreen('agenda');
   const [draft, setDraft] = useState('');
   const soon = useSoon();
@@ -27,6 +48,14 @@ export default function Light() {
   const reply = (t) => {
     if (REPLIES[t]) return REPLIES[t];
     const q = t.toLowerCase();
+    if (/(ler|enviar|subir|mandar).*(exame|laudo)/.test(q)) return 'Claro. Em Saúde › Exames, toque em “Enviar exame” e escolha o PDF ou a foto do laudo. ' + (aiAvailable ? 'Eu leio os valores, você confere e eles entram nos seus gráficos de evolução.' : 'Nesta versão de teste eu ainda não leio o arquivo sozinho: você lança os valores e eles entram nos gráficos. A leitura automática chega na próxima versão.');
+    if (/(exame|laudo|colesterol|glic|vitamina|ferritina|tsh|ldl|triglic)/.test(q)) return examSummary(labs);
+    if (/(score|pontua|nota)/.test(q)) {
+      const hs = patientScore(user, data);
+      if (hs.score == null) return 'Ainda não tenho dados suficientes para calcular seu Health Score. Registre água, humor e seus exames.';
+      const low = hs.parts.filter((p) => p.available).sort((a, b) => a.score - b.score)[0];
+      return `Seu Health Score hoje é ${hs.score} (${hs.band.label.toLowerCase()}), com ${hs.coverage}% dos dados possíveis. O pilar com mais espaço para melhorar é ${low.label.toLowerCase()} (${low.score}/100): ${low.detail.toLowerCase()}.`;
+    }
     if (/(água|agua|hidrat)/.test(q)) {
       const ml = (water.log || []).reduce((a, l) => a + l.ml, 0);
       return `Hoje você registrou ${fmtL(ml)} L de ${fmtL(WATER_GOAL, 1)} L. ${ml >= WATER_GOAL ? 'Meta batida, parabéns!' : 'Que tal um copo agora?'}`;
@@ -39,11 +68,23 @@ export default function Light() {
     return FALLBACK;
   };
 
-  const ask = (text) => {
+  const ask = async (text) => {
     const t = (text || '').trim();
-    if (!t) return;
-    set({ msgs: [...msgs, { who: 'user', text: t }, { who: 'agent', text: reply(t) }] });
+    if (!t || thinking) return;
     setDraft('');
+    const mine = [...msgs, { who: 'user', text: t }];
+    if (!aiAvailable) { set({ msgs: [...mine, { who: 'agent', text: reply(t) }] }); return; }
+    set({ msgs: mine });
+    setThinking(true);
+    try {
+      const hs = patientScore(user, data);
+      // contexto minimizado: sem CPF, contato ou documentos
+      const context = { nome: name, score: hs.score, pilares: hs.parts.map((p) => ({ pilar: p.label, nota: p.score, detalhe: p.detail })), exames: examSummary(labs), proximaConsulta: upcomingAppointments(agenda.booked)[0] || null };
+      const text = await chatLight(mine.slice(-12).map((m) => ({ role: m.who === 'user' ? 'user' : 'assistant', content: m.text })), context);
+      set({ msgs: [...mine, { who: 'agent', text }] });
+    } catch (err) {
+      set({ msgs: [...mine, { who: 'agent', text: reply(t) }] });
+    } finally { setThinking(false); }
   };
 
   const today = [
@@ -91,6 +132,7 @@ export default function Light() {
               </div>
             );
           })}
+          {thinking && <p className="small muted" style={{ margin: 0 }}>Light está escrevendo…</p>}
         </section>
 
         <section aria-label="Sugestões" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
