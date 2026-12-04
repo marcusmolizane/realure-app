@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useStore, CONSENT_VERSION } from '../store.jsx';
 import { Icon, Switch, TopBack } from '../components/ui.jsx';
 import { readAccessLog } from '../carteira.js';
@@ -14,7 +14,14 @@ export default function Privacidade() {
   const isPro = user.role === 'profissional';
   const consents = user.consents || [];
   const share = [...consents].reverse().find((c) => c.type === 'dados_saude');
-  const access = isPro ? [] : readAccessLog(user.email).slice().reverse();
+  const [access, setAccess] = useState(() => (isPro || user.cloud ? [] : readAccessLog(user.email).slice().reverse()));
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (isPro || !user.cloud) return;
+    import('../cloud.js').then(({ myAccessLog }) => myAccessLog()).then((rows) => setAccess(rows.map((r) => ({
+      at: r.at, who: r.who, council: r.council || '', what: r.action === 'VIEW' ? 'Visualizou seus dados de saúde' : `Alterou: ${r.table_name}`,
+    })))).catch(() => {});
+  }, []); // eslint-disable-line
 
   const setShare = (v) => {
     updateUser((u) => ({ ...u, consents: [...(u.consents || []), { type: 'dados_saude', version: CONSENT_VERSION, granted: v, at: new Date().toISOString() }] }));
@@ -22,7 +29,7 @@ export default function Privacidade() {
   };
 
   const exportData = () => {
-    const { hash, salt, ...account } = user; // eslint-disable-line no-unused-vars
+    const { hash, salt, photo, ...account } = user; // eslint-disable-line no-unused-vars
     const payload = { exportadoEm: new Date().toISOString(), conta: account, dados: data, acessos: access };
     const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
     const a = document.createElement('a');
@@ -33,9 +40,12 @@ export default function Privacidade() {
   };
 
   const remove = async () => {
+    setBusy(true);
     const files = [...(data.labs?.docs || []).map((d) => d.fileId), ...(data.bodyPhotos?.items || []).map((i) => i.fileId)];
-    await Promise.all(files.map((id) => deleteFile(id).catch(() => {})));
-    deleteAccount();
+    if (!user.cloud) await Promise.all(files.map((id) => deleteFile(id).catch(() => {})));
+    const ok = await deleteAccount();
+    if (ok && user.cloud) await Promise.all(files.map((id) => deleteFile(id).catch(() => {})));   // cópias locais
+    setBusy(false);
   };
 
   return (
@@ -82,15 +92,16 @@ export default function Privacidade() {
           <h2 className="h2s">Seus direitos</h2>
           <button type="button" className="btn ghost" onClick={exportData}><Icon.doc />Baixar cópia dos meus dados</button>
           <a href="#/perfil" className="btn ghost">Corrigir meus dados</a>
+          {!isPro && <a href="#/equipe" className="btn ghost">Escolher quem me acompanha</a>}
           <a href="#/termos" className="btn ghost">Ler Termos e Política de Privacidade</a>
         </section>
 
         <section aria-label="Excluir conta" className="card" style={{ gap: 10 }}>
           <h2 className="h2s">Excluir minha conta</h2>
-          <p className="note">Apaga a conta, os registros, os laudos e as fotos deste aparelho. Na versão com servidor, prontuário e documentos que a lei obriga a guardar (por exemplo, 20 anos para prontuário) ficam bloqueados, sem uso, até o fim do prazo.</p>
+          <p className="note">{user.cloud ? 'Apaga a conta, os registros, os laudos e as fotos, no servidor e neste aparelho. Quando a clínica passar a guardar prontuário no app, os documentos que a lei obriga a manter (20 anos para prontuário) ficarão bloqueados, sem uso, até o fim do prazo.' : 'Apaga a conta, os registros, os laudos e as fotos deste aparelho.'}</p>
           <label htmlFor="del" className="small">Para confirmar, digite <strong>EXCLUIR</strong></label>
           <input id="del" className="input" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="off" />
-          <button type="button" className="btn" style={{ background: '#A12D2D' }} disabled={confirm.trim().toUpperCase() !== 'EXCLUIR'} onClick={remove}>Excluir conta e dados</button>
+          <button type="button" className="btn" style={{ background: '#A12D2D' }} disabled={busy || confirm.trim().toUpperCase() !== 'EXCLUIR'} onClick={remove}>{busy ? 'Excluindo…' : 'Excluir conta e dados'}</button>
         </section>
         <p className="note" style={{ textAlign: 'center' }}>Encarregado de dados (DPO): a definir pela clínica.</p>
       </main>

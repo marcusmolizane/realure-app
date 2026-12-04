@@ -1,5 +1,20 @@
 # Histórico de versões
 
+## 0.3.0 — 04/12/2026
+O app passa a usar o servidor (Supabase, São Paulo).
+- **Contas reais**: cadastro e login no servidor, "esqueci minha senha" e criação de nova senha pelo link.
+  As contas de teste criadas na 0.2 continuam entrando neste aparelho.
+- **Dados na conta**: água, humor, medicação, treinos, agenda, exames, fotos e conversa com o Light são salvos no servidor,
+  com cópia no aparelho. Entrou em outro celular, está tudo lá.
+- **Laudos, fotos do corpo e foto de perfil** em armazenamento privado (pasta por paciente).
+- **Perfil** gravado no servidor; o CPF é cifrado no banco e o aparelho guarda só o final.
+- **Minha equipe**: o paciente busca o profissional pelo registro no conselho e o adiciona ou remove.
+- **Carteira real**: o profissional vê só quem o adicionou e autorizou o compartilhamento, depois que a clínica confere o registro.
+  Cada abertura da ficha fica registrada e aparece para o paciente em Privacidade.
+- **Exclusão de conta** apaga a conta, os dados e os arquivos no servidor.
+- **Dados ilustrativos só na demonstração**: contas reais mostram só o que foi registrado (score, exames, corpo, sono, treinos, Light).
+- O app não guarda mais respostas do servidor no cache do aparelho.
+
 ## 0.2.0 — 03/12/2026
 Dois tipos de acesso, Health Score, exames com evolução e base para LGPD.
 - **Logo** com os sete círculos iguais, em oliva, em todo o app.

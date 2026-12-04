@@ -7,9 +7,10 @@ import { patientScore } from '../patient.js';
 import { aiAvailable, chatLight } from '../ai.js';
 
 /* Resumo dos exames em linguagem simples, a partir dos resultados salvos */
-function examSummary(labs) {
-  const series = labSeries(labs);
+function examSummary(labs, demo) {
+  const series = labSeries(labs, { demo });
   const rows = Object.entries(series).map(([id, list]) => ({ a: ANALYTE[id], list, last: list.at(-1), prev: list.at(-2) })).filter((r) => r.a);
+  if (!rows.length) return 'Você ainda não tem exames registrados. Em Saúde › Exames, envie o laudo em PDF ou foto, ou lance os valores; aí eu comento cada indicador com você.';
   const off = rows.filter((r) => labStatus(r.a.id, r.last.value) !== 'ok');
   const better = rows.filter((r) => r.prev && labStatus(r.a.id, r.prev.value) !== 'ok' && labStatus(r.a.id, r.last.value) === 'ok');
   const last = rows.reduce((m, r) => (r.last.date > m ? r.last.date : m), '');
@@ -28,6 +29,28 @@ const REPLIES = {
   'Meu Health Score': null,
   'Preparar perguntas para a consulta': 'Separei 3 pontos para o seu retorno com o Dr. Frederico: sua vitamina D (24 ng/mL, abaixo da referência), as 2 noites de sono curto desta semana e a renovação do plano. Quer incluir mais algum?',
 };
+/* Conta real: respostas que não dependem de dados ilustrativos */
+const GENERIC = {
+  'Como estou evoluindo?': 'Sua evolução aparece conforme você registra: o Health Score guarda um ponto por dia, e cada exame lançado entra no gráfico do indicador. Toque no score no Início para ver a evolução.',
+  'Preparar perguntas para a consulta': 'Boa ideia. Anote: 1) os exames fora da faixa, se houver; 2) como estão sono, energia e humor; 3) dúvidas sobre medicações ou plano alimentar. Se você lançar seus exames, eu incluo os valores aqui.',
+};
+
+/* Cartões do dia a partir dos dados reais da conta */
+function todayFor({ user, data, water, labs, agenda }) {
+  const out = [];
+  const ml = (water.log || []).reduce((a, l) => a + l.ml, 0);
+  out.push({ pillar: 'ÁGUA', text: ml >= WATER_GOAL ? `Meta de água batida hoje (${fmtL(ml)} L). Muito bem!` : `Você registrou ${fmtL(ml)} L de ${fmtL(WATER_GOAL, 1)} L de água hoje. Um copo agora ajuda.` });
+  const series = labSeries(labs);
+  const off = Object.entries(series).filter(([id, l]) => ANALYTE[id] && labStatus(id, l.at(-1).value) !== 'ok');
+  if (off.length) out.push({ pillar: 'EXAMES', text: `${off.length} indicador${off.length > 1 ? 'es' : ''} fora da faixa no último exame (${off.slice(0, 2).map(([id]) => ANALYTE[id].name.toLowerCase()).join(', ')}). Leve para sua equipe.` });
+  else if (!Object.keys(series).length) out.push({ pillar: 'EXAMES', text: 'Envie seu último exame em Saúde › Exames para eu acompanhar seus indicadores.' });
+  const n = upcomingAppointments(agenda.booked)[0];
+  out.push(n ? { pillar: 'AGENDA', text: `${n.title} em ${apptDM(n)} às ${n.time}. Posso preparar suas perguntas.` } : { pillar: 'AGENDA', text: 'Você não tem consultas marcadas. Que tal agendar seu retorno?' });
+  const hs = patientScore(user, data);
+  if (hs.coverage < 40) out.push({ pillar: 'SCORE', text: 'Registre humor e treinos no app: quanto mais dados, mais preciso fica seu Health Score.' });
+  return out.slice(0, 3);
+}
+
 const FALLBACK = 'Anotado. Vou considerar isso no seu acompanhamento e, se for algo clínico, encaminho para sua equipe.';
 
 export default function Light() {
@@ -45,11 +68,13 @@ export default function Light() {
 
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [msgs.length]);
 
+  const demo = !!user.demo;
   const reply = (t) => {
+    if (!demo && GENERIC[t]) return GENERIC[t];
     if (REPLIES[t]) return REPLIES[t];
     const q = t.toLowerCase();
-    if (/(ler|enviar|subir|mandar).*(exame|laudo)/.test(q)) return 'Claro. Em Saúde › Exames, toque em “Enviar exame” e escolha o PDF ou a foto do laudo. ' + (aiAvailable ? 'Eu leio os valores, você confere e eles entram nos seus gráficos de evolução.' : 'Nesta versão de teste eu ainda não leio o arquivo sozinho: você lança os valores e eles entram nos gráficos. A leitura automática chega na próxima versão.');
-    if (/(exame|laudo|colesterol|glic|vitamina|ferritina|tsh|ldl|triglic)/.test(q)) return examSummary(labs);
+    if (/(ler|enviar|subir|mandar).*(exame|laudo)/.test(q)) return 'Claro. Em Saúde › Exames, toque em “Enviar exame” e escolha o PDF ou a foto do laudo. ' + (aiAvailable ? 'Eu leio os valores, você confere e eles entram nos seus gráficos de evolução.' : 'Por enquanto eu ainda não leio o arquivo sozinho: você lança os valores e eles entram nos gráficos. A leitura automática está chegando.');
+    if (/(exame|laudo|colesterol|glic|vitamina|ferritina|tsh|ldl|triglic)/.test(q)) return examSummary(labs, demo);
     if (/(score|pontua|nota)/.test(q)) {
       const hs = patientScore(user, data);
       if (hs.score == null) return 'Ainda não tenho dados suficientes para calcular seu Health Score. Registre água, humor e seus exames.';
@@ -64,7 +89,7 @@ export default function Light() {
       const n = upcomingAppointments(agenda.booked)[0];
       return n ? `Sua próxima consulta é ${n.title.toLowerCase()} em ${apptDM(n)} às ${n.time} (${n.mode.toLowerCase()}).` : 'Você não tem consultas marcadas. Posso te levar até a Agenda.';
     }
-    if (/(sono|dormi|dormir)/.test(q)) return 'Na última noite você dormiu 6h10, com pontuação 74. Desligar as telas 1 hora antes de dormir costuma ajudar.';
+    if (/(sono|dormi|dormir)/.test(q)) return demo ? 'Na última noite você dormiu 6h10, com pontuação 74. Desligar as telas 1 hora antes de dormir costuma ajudar.' : 'Ainda não recebo dados de sono: a conexão com anel e relógio está chegando. Enquanto isso, mirar em 7 horas por noite e desligar as telas 1 hora antes de dormir costuma ajudar.';
     return FALLBACK;
   };
 
@@ -79,7 +104,7 @@ export default function Light() {
     try {
       const hs = patientScore(user, data);
       // contexto minimizado: sem CPF, contato ou documentos
-      const context = { nome: name, score: hs.score, pilares: hs.parts.map((p) => ({ pilar: p.label, nota: p.score, detalhe: p.detail })), exames: examSummary(labs), proximaConsulta: upcomingAppointments(agenda.booked)[0] || null };
+      const context = { nome: name, score: hs.score, pilares: hs.parts.map((p) => ({ pilar: p.label, nota: p.score, detalhe: p.detail })), exames: examSummary(labs, demo), proximaConsulta: upcomingAppointments(agenda.booked)[0] || null };
       const text = await chatLight(mine.slice(-12).map((m) => ({ role: m.who === 'user' ? 'user' : 'assistant', content: m.text })), context);
       set({ msgs: [...mine, { who: 'agent', text }] });
     } catch (err) {
@@ -87,11 +112,11 @@ export default function Light() {
     } finally { setThinking(false); }
   };
 
-  const today = [
+  const today = demo ? [
     { pillar: 'BODY', text: 'Vitamina D3 às 20h. Seu último exame mostrou vitamina D abaixo da referência.' },
     { pillar: 'MIND', text: 'Você dormiu menos de 7h em 2 noites desta semana. Hoje, que tal desligar as telas às 22h?' },
     { pillar: 'AGENDA', text: 'Seu retorno com o Dr. Frederico está chegando. Posso preparar suas perguntas.' },
-  ];
+  ] : todayFor({ user, data, water, labs, agenda });
   const history = [{ who: 'agent', text: `${greeting()}, ${name}. Estou aqui para cuidar do seu bem-estar no dia a dia. Por onde quer começar?` }, ...msgs];
 
   return (
@@ -109,7 +134,7 @@ export default function Light() {
       <main className="scroll no-nav" style={{ paddingTop: 16 }}>
         <section aria-label="Hoje para você" className="hero" style={{ padding: 18, gap: 12 }}>
           <span className="eyebrow">Hoje para você</span>
-          <h2 className="serif" style={{ margin: 0, fontSize: 26, lineHeight: 1.1 }}>Seu dia está leve, {name}. Três coisas merecem atenção.</h2>
+          <h2 className="serif" style={{ margin: 0, fontSize: 26, lineHeight: 1.1 }}>{demo ? `Seu dia está leve, ${name}. Três coisas merecem atenção.` : `${name}, ${today.length === 1 ? 'uma coisa merece' : today.length + ' coisas merecem'} atenção hoje.`}</h2>
           {today.map((t) => (
             <div key={t.pillar} className="row" style={{ alignItems: 'flex-start', paddingTop: 10, borderTop: '1px solid rgba(22,21,18,0.12)' }}>
               <span className="pill white" style={{ fontSize: 11, letterSpacing: '0.12em', padding: '3px 8px', color: 'var(--olive-dk)' }}>{t.pillar}</span>

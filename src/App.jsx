@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useStore } from './store.jsx';
-import { Fab, Nav } from './components/ui.jsx';
-import Login from './screens/Login.jsx';
+import { Fab, Flower, Nav } from './components/ui.jsx';
+import Login, { NovaSenha } from './screens/Login.jsx';
+import Equipe from './screens/Equipe.jsx';
 import Inicio from './screens/Inicio.jsx';
 import Objetivos from './screens/Objetivos.jsx';
 import Plano from './screens/Plano.jsx';
@@ -42,6 +43,7 @@ const ROUTES = {
   '/comunidade': [Comunidade, 'Comunidade'],
   '/score': [Score, 'Health Score'],
   '/privacidade': [Privacidade, 'Privacidade'],
+  '/equipe': [Equipe, 'Minha equipe'],
   '/termos': [Termos, 'Termos e Privacidade'],
 };
 /* Acesso do profissional de saúde: carteira de pacientes */
@@ -58,7 +60,7 @@ const NO_CHROME = ['/light', '/termos'];
 const pathOf = (hash) => (hash.replace(/^#/, '') || '/').split('?')[0];
 
 export default function App() {
-  const { user, toast } = useStore();
+  const { user, toast, ready, recovery } = useStore();
   const [hash, setHash] = useState(location.hash);
   const path = pathOf(hash);
 
@@ -79,9 +81,18 @@ export default function App() {
     document.querySelector('.scroll')?.scrollTo(0, 0);
   }, [hash, user, title]);
 
+  if (!ready && !user) {
+    return (
+      <div className="app" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }} aria-busy="true">
+        <Flower size={56} stroke={0.9} />
+        <span className="sr-only">Carregando</span>
+      </div>
+    );
+  }
+
   return (
     <div className="app">
-      {user ? (
+      {recovery ? <NovaSenha /> : user ? (
         <>
           <Screen key={hash} />
           {!NO_CHROME.includes(path) && <>{!pro && <Fab />}<Nav pro={pro} path={routes[path] ? path : '/'} /></>}

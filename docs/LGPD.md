@@ -21,11 +21,14 @@
 - CPF validado e exibido mascarado; fotos reduzidas e sem metadados de localização (EXIF).
 - Profissional vê só quem autorizou; cada visualização fica registrada para o paciente.
 
-## O que entra com o servidor (0.3)
+## Com o servidor (0.3, em uso)
 - RLS por paciente, CPF cifrado (pgcrypto + Vault), buckets privados, auditoria de toda alteração e visualização.
 - Verificação do registro profissional pela clínica antes de liberar a carteira.
 - Contexto enviado à IA minimizado (sem CPF, contato ou arquivos além do laudo lido); provedor sem uso para treino.
-- Retenção: exclusão lógica + bloqueio do prontuário por 20 anos (Lei 13.787/2018); demais dados apagados.
+- Retenção: hoje a exclusão da conta apaga tudo (fase de teste, sem prontuário). Quando houver prontuário no app:
+  exclusão lógica + bloqueio do prontuário por 20 anos (Lei 13.787/2018); demais dados apagados.
+- O service worker não guarda respostas do servidor no aparelho; a cópia local é só a da própria conta.
+- Antes de pacientes reais: religar a confirmação de e-mail e configurar SMTP próprio.
 
 ## Pendências para a clínica
 - Revisar Termos de Uso e Política de Privacidade (`src/screens/Termos.jsx` é minuta).

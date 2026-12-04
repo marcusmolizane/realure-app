@@ -1,14 +1,15 @@
 // Carteira de pacientes do profissional.
-// Nesta versão de teste: pacientes fictícios + contas de paciente criadas neste aparelho que autorizaram
-// o compartilhamento com a equipe. Na versão com servidor, a lista vem da tabela care_team (vínculo
-// paciente ↔ profissional) e o banco só devolve pacientes vinculados e com consentimento ativo (RLS).
+// Conta do servidor: a lista vem de care_team (vínculo feito pelo próprio paciente) e o banco só devolve
+// pacientes vinculados, com consentimento ativo e com o registro do profissional conferido pela clínica (RLS).
+// Conta de demonstração: pacientes fictícios + contas de paciente deste aparelho que autorizaram o compartilhamento.
+import { useEffect, useState } from 'react';
 import { labStatus, latestLabs, labSeries, WATER_GOAL } from './clinical.js';
 import { computeHealthScore } from './healthScore.js';
 import { patientScore, patientSnapshot } from './patient.js';
 import { readAccountData, readAllUsers, read } from './store.jsx';
 import { upcomingAppointments } from './data.js';
 
-const baseLatest = latestLabs(labSeries({}));
+const baseLatest = latestLabs(labSeries({}, { demo: true }));
 function synthSnap({ fat, goal = 28, waist, labs = {}, sleepH, sleepScore, minutes, workouts, water, mood, adh }) {
   return {
     body: { fat, fatGoal: goal, waist },
@@ -38,6 +39,11 @@ const SYNTH = [
 const dayMs = 86400000;
 const daysSince = (iso) => (iso ? Math.floor((Date.now() - new Date(iso).getTime()) / dayMs) : null);
 
+const lastSeenOf = (data, fallbackIso) => {
+  const days = Object.keys({ ...(data.water || {}), ...(data.mood || {}), ...(data.medsToday || {}) }).sort();
+  return days.length ? daysSince(days.at(-1) + 'T12:00') : daysSince(fallbackIso);
+};
+
 function alertsFor(hs, snap, lastSeen, nextAppt) {
   const out = [];
   const off = (snap.labs || []).filter((l) => labStatus(l.analyte, l.value) !== 'ok');
@@ -64,9 +70,8 @@ export function loadCarteira({ includeSynthetic }) {
     const snap = patientSnapshot(u, data);
     const hs = patientScore(u, data);
     const next = upcomingAppointments((data.agenda || {}).booked)[0] || null;
-    const days = Object.keys({ ...(data.water || {}), ...(data.mood || {}), ...(data.medsToday || {}) }).sort();
-    const lastSeen = days.length ? daysSince(days.at(-1) + 'T12:00') : u.demo ? 0 : daysSince(u.createdAt);
-    list.push({ id: u.email, local: true, user: u, name: u.name, photo: u.photo, age: null, plan: u.demo ? 'Plano Semestral' : 'Novo paciente', since: u.createdAt,
+    const lastSeen = u.demo ? 0 : lastSeenOf(data, u.createdAt);
+    list.push({ id: u.email, local: true, user: u, data, name: u.name, photo: u.photo, birth: u.profile?.birth, plan: u.demo ? 'Plano Semestral' : 'Novo paciente', since: u.createdAt,
       hs, snap, next, lastSeen, alerts: alertsFor(hs, snap, lastSeen, next) });
   }
   if (includeSynthetic) {
@@ -77,15 +82,44 @@ export function loadCarteira({ includeSynthetic }) {
       list.push({ ...p, synthetic: true, hs, snap, next, alerts: alertsFor(hs, snap, p.lastSeen, next) });
     }
   }
-  const weight = { alta: 3, media: 2, baixa: 1 };
-  const urgency = (p) => p.alerts.reduce((s, a) => s + weight[a.level], 0) * 10 + (100 - (p.hs.score ?? 50));
-  return list.sort((a, b) => urgency(b) - urgency(a));
+  return byUrgency(list);
+}
+
+const weight = { alta: 3, media: 2, baixa: 1 };
+const urgency = (p) => p.alerts.reduce((s, a) => s + weight[a.level], 0) * 10 + (100 - (p.hs.score ?? 50));
+const byUrgency = (list) => list.sort((a, b) => urgency(b) - urgency(a));
+
+/* Pacientes vindos do servidor, no mesmo formato da carteira local */
+function fromServer(rows) {
+  return byUrgency(rows.map((r) => {
+    const user = { name: r.name, role: 'paciente' };
+    const snap = patientSnapshot(user, r.data);
+    const hs = patientScore(user, r.data);
+    const next = upcomingAppointments((r.data.agenda || {}).booked)[0] || null;
+    const lastSeen = lastSeenOf(r.data, r.since);
+    return { id: r.id, cloud: true, user, data: r.data, name: r.name, birth: r.birth, plan: 'Paciente', since: r.since, hs, snap, next, lastSeen, alerts: alertsFor(hs, snap, lastSeen, next) };
+  }));
+}
+
+/* Carteira para as telas: { list, loading, error } */
+export function useCarteira(user) {
+  const [state, setState] = useState(() => (user.cloud ? { list: [], loading: true } : { list: loadCarteira({ includeSynthetic: !!user.demo }), loading: false }));
+  useEffect(() => {
+    if (!user.cloud) return;
+    let alive = true;
+    import('./cloud.js').then(({ loadPatients, friendly }) => loadPatients(user.id)
+      .then((rows) => alive && setState({ list: fromServer(rows), loading: false }))
+      .catch((err) => alive && setState({ list: [], loading: false, error: friendly(err) })));
+    return () => { alive = false; };
+  }, [user.cloud, user.id]);
+  return state;
 }
 
 /* Registro de acesso (LGPD: quem viu os dados de quem, e quando). Fica com o paciente. */
 const ACCESS = (email) => 'realure.access.' + email;
-export function logAccess(patientId, pro) {
+export function logAccess(patientId, pro, cloud) {
   if (!patientId || patientId.startsWith('s-')) return;
+  if (cloud) { import('./cloud.js').then(({ logView }) => logView(patientId, 'resumo de saúde')); return; }
   try {
     const list = read(ACCESS(patientId), []);
     list.push({ at: new Date().toISOString(), who: pro.name, council: pro.pro ? `${pro.pro.council} ${pro.pro.number}/${pro.pro.uf}` : '', what: 'Visualizou o resumo de saúde' });

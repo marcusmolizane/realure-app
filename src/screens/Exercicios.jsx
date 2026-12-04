@@ -1,4 +1,4 @@
-import { useScreen } from '../store.jsx';
+import { useScreen, useStore, daysAgoKey } from '../store.jsx';
 import { Bars, Icon, Top } from '../components/ui.jsx';
 import { HealthTabs } from './Saude.jsx';
 
@@ -21,19 +21,26 @@ const dateLabel = () => {
 };
 
 export default function Exercicios() {
+  const { user } = useStore();
   const [s, set] = useScreen('exercicios');
   const added = s.added || [];
   const done = s.ex || {};
   const filter = s.filter || 'Todos';
   const fType = s.fType || 'Caminhada';
   const fDur = s.fDur || 30;
-  const history = [...added, ...BASE].filter((h) => filter === 'Todos' || h.type === filter);
+  const history = [...added, ...(user.demo ? BASE : [])].filter((h) => filter === 'Todos' || h.type === filter);
   const extraMin = added.reduce((a, h) => a + (h.min || 0), 0);
+  const recent = added.filter((h) => h.at && h.at.slice(0, 10) >= daysAgoKey(6));
+  const recentMin = recent.reduce((a, h) => a + (h.min || 0), 0);
+  const week = user.demo ? DAYS : Array.from({ length: 7 }, (_, i) => {
+    const k = daysAgoKey(6 - i), d = new Date(k + 'T12:00');
+    return ['DSTQQSS'[d.getDay()], k.slice(8), recent.some((h) => h.at.slice(0, 10) === k)];
+  });
   const doneCount = EXERCISES.filter((_, i) => done[i]).length;
   const months = [150, 120, 165, 180].map((v, i) => ({ label: 'Sem ' + (i + 1), text: v, h: Math.round((v / 200) * 105), color: v >= 150 ? '#5B5638' : '#BDB79B' }));
 
   const save = () => {
-    const n = { type: fType, name: fType, date: dateLabel(), stats: fDur + ' min', src: 'Registro manual', min: fDur };
+    const n = { type: fType, name: fType, date: dateLabel(), stats: fDur + ' min', src: 'Registro manual', min: fDur, at: new Date().toISOString() };
     set({ added: [n, ...added], form: false, filter: 'Todos' });
   };
 
@@ -47,8 +54,8 @@ export default function Exercicios() {
             <span className="small muted">Meta: 3 treinos · 150 min</span>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(0, 1fr))', gap: 6 }}>
-            {DAYS.map(([d, n, trained], i) => {
-              const on = trained || (i === 6 && added.length > 0);
+            {week.map(([d, n, trained], i) => {
+              const on = trained || (user.demo && i === 6 && added.length > 0);
               return (
                 <div key={i} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }}>
                   <span className="muted" style={{ fontSize: 11 }}>{d}</span>
@@ -58,7 +65,7 @@ export default function Exercicios() {
             })}
           </div>
           <div className="grid3">
-            {[['Treinos', `${3 + added.length} de 3`], ['Minutos', 150 + extraMin], ['Passos hoje', '6.240']].map(([k, v]) => (
+            {(user.demo ? [['Treinos', `${3 + added.length} de 3`], ['Minutos', 150 + extraMin], ['Passos hoje', '6.240']] : [['Treinos', `${recent.length} de 3`], ['Minutos', recentMin], ['Passos hoje', '—']]).map(([k, v]) => (
               <div key={k} style={{ background: 'rgba(255,255,255,0.7)', borderRadius: 14, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 2 }}>
                 <span className="small muted">{k}</span><span style={{ fontSize: 20, fontWeight: 600 }}>{v}</span>
               </div>
@@ -69,7 +76,7 @@ export default function Exercicios() {
         <section aria-label="Próximo treino" className="card" style={{ gap: 10 }}>
           <div className="between" style={{ alignItems: 'baseline' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <span className="small muted">Prescrito pelo seu educador físico</span>
+              <span className="small muted">{user.demo ? 'Prescrito pelo seu educador físico' : 'Sugestão de treino · seu educador físico pode ajustar'}</span>
               <h2 className="serif" style={{ margin: 0, fontSize: 26 }}>Treino B · Inferiores</h2>
             </div>
             <span style={{ fontSize: 13, fontWeight: 600 }}>{doneCount}/5</span>
@@ -119,11 +126,11 @@ export default function Exercicios() {
           ))}
         </section>
 
-        <section aria-label="Minutos por semana" className="card">
+        {user.demo && <section aria-label="Minutos por semana" className="card">
           <h2 className="h2">Minutos ativos em novembro</h2>
           <Bars items={months} goalPx={Math.round((150 / 200) * 105)} maxBar={40} />
           <p className="note">Linha tracejada: meta de 150 min por semana</p>
-        </section>
+        </section>}
       </main>
     </div>
   );

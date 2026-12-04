@@ -14,7 +14,7 @@ export default function Inicio() {
   const [water] = useDayMap('water');
   const [labs] = useScreen('labs');
   const hs = patientScore(user, data);
-  const latest = latestLabs(labSeries(labs));
+  const latest = latestLabs(labSeries(labs, { demo: !!user.demo }));
   const offRange = latest.filter((r) => labStatus(r.analyte, r.value) !== 'ok');
   const lastLab = latest.reduce((m, r) => (r.date > m ? r.date : m), '');
   const focus = hs.parts.filter((p) => p.available).sort((a, b) => (100 - b.score) * b.weight - (100 - a.score) * a.weight)[0];
@@ -31,7 +31,7 @@ export default function Inicio() {
   const taken = !!(meds.taken || {})[TODAY_MED.id];
   const waterMl = (water.log || []).reduce((a, l) => a + l.ml, 0);
   const waterPct = Math.min(100, Math.round((waterMl / WATER_GOAL) * 100));
-  const workouts = 3 + (ex.added || []).length;
+  const workouts = (user.demo ? 3 : 0) + (ex.added || []).filter((h) => user.demo || (h.at && h.at.slice(0, 7) === todayKey().slice(0, 7))).length;
   const next = upcomingAppointments(agenda.booked)[0];
 
   return (

@@ -1,14 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useStore, todayKey } from '../store.jsx';
 import { Top } from '../components/ui.jsx';
-import { loadCarteira } from '../carteira.js';
+import { useCarteira } from '../carteira.js';
 
 const WD = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
 /* Agenda do profissional: consultas dos pacientes da carteira nos próximos 14 dias */
 export default function ProAgenda() {
   const { user } = useStore();
-  const all = useMemo(() => loadCarteira({ includeSynthetic: !!user.demo }), [user.demo]);
+  const { list: all } = useCarteira(user);
   const days = Array.from({ length: 14 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() + i); return d; });
   const [sel, setSel] = useState(todayKey());
   const appts = all.filter((p) => p.next).map((p) => ({ ...p.next, patient: p }));

@@ -1,4 +1,4 @@
-import { useScreen } from '../store.jsx';
+import { useScreen, useStore } from '../store.jsx';
 import { Top } from '../components/ui.jsx';
 import BodyPhotos from '../components/BodyPhotos.jsx';
 
@@ -35,7 +35,28 @@ export function HealthTabs({ current }) {
   );
 }
 
+function SemAvaliacao() {
+  return (
+    <div className="screen">
+      <Top eyebrow="Pilar Body" title="Sua evolução"><HealthTabs current="#/saude" /></Top>
+      <main className="scroll">
+        <section aria-label="Avaliação corporal" className="card" style={{ alignItems: 'center', textAlign: 'center', gap: 8 }}>
+          <p style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Sua primeira avaliação aparece aqui</p>
+          <p className="note">Peso, gordura, massa magra e medidas entram quando a clínica lançar sua bioimpedância. A partir daí você acompanha a evolução mês a mês.</p>
+        </section>
+        <BodyPhotos />
+      </main>
+    </div>
+  );
+}
+
 export default function Saude() {
+  const { user } = useStore();
+  if (!user.demo) return <SemAvaliacao />;
+  return <SaudeDemo />;
+}
+
+function SaudeDemo() {
   const [s, set] = useScreen('saude');
   const key = s.metric || 'peso';
   const m = SERIES[key];

@@ -108,7 +108,7 @@ export default function Perfil() {
     const e = {};
     if (!f.name || f.name.trim().length < 3) e.name = 'Informe o nome completo.';
     if (f.birth && !validBirth(f.birth)) e.birth = 'Data inválida. Use dd/mm/aaaa.';
-    if (f.cpf && !validCPF(f.cpf)) e.cpf = 'CPF inválido. Confira os números.';
+    if (f.cpf && !f.cpf.startsWith('•') && !validCPF(f.cpf)) e.cpf = 'CPF inválido. Confira os números.';
     if (f.phone && !validPhone(f.phone)) e.phone = 'Informe DDD + número, ex.: (19) 99876-5421.';
     return e;
   };
@@ -131,6 +131,7 @@ export default function Perfil() {
           <p className="muted" style={{ margin: 0, fontSize: 13 }}>
             {isPro ? `${pro.specialty || 'Especialidade não informada'}${pro.number ? ` · ${pro.council} ${pro.number}/${pro.uf}` : ''}` : `Paciente desde ${user.demo ? 'junho/2026' : since}${p.city ? ' · ' + p.city.split(' – ')[0] : ''}`}
           </p>
+          {isPro && user.cloud && !pro.verified && <p className="pill" style={{ background: 'var(--peach)', color: 'var(--peach-ink)', margin: '4px 0 0' }}>Registro aguardando verificação da clínica</p>}
         </header>
 
         {editing === 'personal' ? (
@@ -203,13 +204,13 @@ export default function Perfil() {
         </section>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {(isPro ? [] : [['#/dispositivos', 'Anel e relógio conectados'], ['#/plano', 'Meus planos'], ['#/objetivos', 'Meus objetivos']]).concat([['#/privacidade', 'Privacidade e meus dados (LGPD)']]).map(([href, label]) => (
+          {(isPro ? [] : [['#/equipe', 'Minha equipe de cuidado'], ['#/dispositivos', 'Anel e relógio conectados'], ['#/plano', 'Meus planos'], ['#/objetivos', 'Meus objetivos']]).concat([['#/privacidade', 'Privacidade e meus dados (LGPD)']]).map(([href, label]) => (
             <a key={href} href={href} className="between" style={{ minHeight: 48, padding: '0 16px', borderRadius: 14, background: '#fff', border: '1px solid var(--line)', textDecoration: 'none', fontSize: 15, fontWeight: 500 }}>{label}<Icon.chevron /></a>
           ))}
           {!isPro && (
             <button type="button" className="btn lg" style={{ background: 'transparent', color: 'var(--olive)', fontWeight: 500 }}
-              onClick={() => { if (confirm('Apagar seus registros (água, humor, treinos, agendamentos, exames lançados…) deste aparelho?')) { resetData(); showToast('Registros apagados.'); } }}>
-              Apagar meus registros deste aparelho
+              onClick={() => { if (confirm(user.cloud ? 'Apagar seus registros (água, humor, treinos, agendamentos, exames lançados…)? Sua conta continua ativa.' : 'Apagar seus registros (água, humor, treinos, agendamentos, exames lançados…) deste aparelho?')) { resetData(); showToast('Registros apagados.'); } }}>
+              {user.cloud ? 'Apagar meus registros' : 'Apagar meus registros deste aparelho'}
             </button>
           )}
           <button type="button" className="btn lg" style={{ background: 'transparent', color: '#A12D2D' }} onClick={logout}>Sair da conta</button>

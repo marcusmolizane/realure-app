@@ -4,7 +4,8 @@ import { Field, Flower } from '../components/ui.jsx';
 import { COUNCILS, UFS } from '../format.js';
 
 export default function Login() {
-  const { login, signup, loginDemo } = useStore();
+  const { login, signup, loginDemo, resetPassword } = useStore();
+  const [info, setInfo] = useState('');
   const [mode, setMode] = useState('entrar');
   const [role, setRole] = useState('paciente');
   const [f, setF] = useState({ name: '', email: '', password: '', password2: '', title: '', council: 'CRM', number: '', uf: 'SP', specialty: '' });
@@ -18,7 +19,14 @@ export default function Login() {
 
   const submit = async (e) => {
     e.preventDefault();
-    setError('');
+    setError(''); setInfo('');
+    if (mode === 'esqueci') {
+      if (!/^\S+@\S+\.\S+$/.test(f.email.trim())) return setError('Informe o e-mail da sua conta.');
+      setBusy(true);
+      try { await resetPassword(f.email); setInfo('Se houver uma conta com esse e-mail, enviamos um link para criar uma nova senha. Confira também o spam.'); }
+      catch (err) { setError(err.message); } finally { setBusy(false); }
+      return;
+    }
     if (isNew) {
       if (f.name.trim().length < 3) return setError('Informe seu nome completo.');
       if (!/^\S+@\S+\.\S+$/.test(f.email.trim())) return setError('Informe um e-mail válido.');
@@ -30,8 +38,10 @@ export default function Login() {
     }
     setBusy(true);
     try {
-      if (isNew) await signup({ name: f.name, email: f.email, password: f.password, role, consent, pro: isPro ? { title: f.title, council: f.council, number: f.number, uf: f.uf, specialty: f.specialty.trim() } : undefined });
-      else await login({ email: f.email, password: f.password });
+      if (isNew) {
+        const r = await signup({ name: f.name, email: f.email, password: f.password, role, consent, pro: isPro ? { title: f.title, council: f.council, number: f.number, uf: f.uf, specialty: f.specialty.trim() } : undefined });
+        if (r?.confirm) { setMode('entrar'); setInfo('Conta criada. Enviamos um link de confirmação para o seu e-mail; depois é só entrar.'); }
+      } else await login({ email: f.email, password: f.password });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -65,7 +75,7 @@ export default function Login() {
           )}
           {isNew && <Field id="f-name" label="Nome completo"><input id="f-name" className="input" autoComplete="name" value={f.name} onChange={set('name')} /></Field>}
           <Field id="f-email" label="E-mail"><input id="f-email" className="input" type="email" inputMode="email" autoComplete="email" autoCapitalize="none" value={f.email} onChange={set('email')} /></Field>
-          <Field id="f-pass" label="Senha" hint={isNew ? 'Pelo menos 8 caracteres.' : null}><input id="f-pass" className="input" type="password" autoComplete={isNew ? 'new-password' : 'current-password'} value={f.password} onChange={set('password')} /></Field>
+          {mode !== 'esqueci' && <Field id="f-pass" label="Senha" hint={isNew ? 'Pelo menos 8 caracteres.' : null}><input id="f-pass" className="input" type="password" autoComplete={isNew ? 'new-password' : 'current-password'} value={f.password} onChange={set('password')} /></Field>}
           {isNew && <Field id="f-pass2" label="Confirme a senha"><input id="f-pass2" className="input" type="password" autoComplete="new-password" value={f.password2} onChange={set('password2')} /></Field>}
 
           {isNew && isPro && (
@@ -83,7 +93,7 @@ export default function Login() {
                 <select id="f-title" className="input" value={f.title} onChange={set('title')}>{[['', 'Só pelo nome'], ['Dr.', 'Dr.'], ['Dra.', 'Dra.'], ['Nutri.', 'Nutri.'], ['Psic.', 'Psic.'], ['Enf.', 'Enf.']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
               </Field>
               <Field id="f-spec" label="Especialidade"><input id="f-spec" className="input" placeholder="Ex.: Nutrição clínica" value={f.specialty} onChange={set('specialty')} /></Field>
-              <p className="note">Na versão com servidor, o registro é conferido pela clínica antes de liberar o acesso a pacientes.</p>
+              <p className="note">A clínica confere o registro no conselho antes de liberar o acesso aos pacientes.</p>
             </>
           )}
 
@@ -99,7 +109,10 @@ export default function Login() {
           )}
 
           {error && <p className="error" role="alert">{error}</p>}
-          <button type="submit" className="btn lg block" disabled={busy}>{busy ? 'Aguarde…' : isNew ? 'Criar conta' : 'Entrar'}</button>
+          {info && <p className="note" role="status" style={{ color: 'var(--olive-dk)' }}>{info}</p>}
+          <button type="submit" className="btn lg block" disabled={busy}>{busy ? 'Aguarde…' : isNew ? 'Criar conta' : mode === 'esqueci' ? 'Enviar link' : 'Entrar'}</button>
+          {mode === 'entrar' && <button type="button" className="linkbtn" onClick={() => { setMode('esqueci'); setError(''); setInfo(''); }}>Esqueci minha senha</button>}
+          {mode === 'esqueci' && <button type="button" className="linkbtn" onClick={() => { setMode('entrar'); setError(''); }}>Voltar para entrar</button>}
         </form>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -111,8 +124,40 @@ export default function Login() {
         </div>
 
         <p className="note" style={{ textAlign: 'center' }}>
-          Versão de teste: contas e registros ficam salvos só neste aparelho. Os dados clínicos exibidos são ilustrativos.
+          Sua conta e seus registros ficam guardados com segurança no servidor da Realure. As contas de demonstração usam dados ilustrativos e ficam só neste aparelho.
         </p>
+      </div>
+    </div>
+  );
+}
+
+/* Chegou pelo link de "esqueci minha senha" */
+export function NovaSenha() {
+  const { setNewPassword } = useStore();
+  const [p1, setP1] = useState('');
+  const [p2, setP2] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    if (p1.length < 8) return setError('A senha precisa ter pelo menos 8 caracteres.');
+    if (p1 !== p2) return setError('As senhas não conferem.');
+    setBusy(true);
+    try { await setNewPassword(p1); } catch (err) { setError(err.message); setBusy(false); }
+  };
+  return (
+    <div className="screen">
+      <div className="scroll no-nav" style={{ paddingTop: 'calc(44px + var(--safe-top))', gap: 20 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, textAlign: 'center' }}>
+          <Flower size={48} stroke={0.9} />
+          <h1 className="h1">Crie uma nova senha</h1>
+        </div>
+        <form onSubmit={submit} className="card" style={{ gap: 14 }} noValidate>
+          <Field id="n-pass" label="Nova senha" hint="Pelo menos 8 caracteres."><input id="n-pass" className="input" type="password" autoComplete="new-password" value={p1} onChange={(e) => setP1(e.target.value)} /></Field>
+          <Field id="n-pass2" label="Confirme a nova senha"><input id="n-pass2" className="input" type="password" autoComplete="new-password" value={p2} onChange={(e) => setP2(e.target.value)} /></Field>
+          {error && <p className="error" role="alert">{error}</p>}
+          <button type="submit" className="btn lg block" disabled={busy}>{busy ? 'Aguarde…' : 'Salvar nova senha'}</button>
+        </form>
       </div>
     </div>
   );

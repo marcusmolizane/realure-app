@@ -35,7 +35,7 @@ export function validCPF(v) {
   return dv(9) === +c[9] && dv(10) === +c[10];
 }
 /* Na tela, o CPF aparece mascarado (LGPD: minimização na exibição) */
-export const hideCPF = (v) => (validCPF(v) ? '•••.•••.' + maskCPF(v).slice(8) : '');
+export const hideCPF = (v) => (String(v || '').startsWith('•') ? v : validCPF(v) ? '•••.•••.' + maskCPF(v).slice(8) : '');
 
 export function maskPhone(v) {
   const d = digits(v).slice(0, 11);

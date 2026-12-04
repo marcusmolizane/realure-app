@@ -65,7 +65,7 @@ const RULES = {
   },
   adesao: ({ adherence }) => {
     if (!adherence?.total) return null;
-    return { score: (adherence.taken / adherence.total) * 100, detail: `${adherence.taken} de ${adherence.total} doses no horário (30 dias)` };
+    return { score: (adherence.taken / adherence.total) * 100, detail: `${adherence.taken} de ${adherence.total} registros de dose tomada` };
   },
 };
 

@@ -10,21 +10,40 @@ abre em tela cheia, tem ícone na tela inicial e funciona sem internet.
    **Android (Chrome):** menu ⋮ → **Instalar app** (ou "Adicionar à tela inicial").
 3. Abra pelo ícone **Realure**. Crie uma conta (paciente ou profissional de saúde) ou explore com dados de demonstração **como paciente** ou **como profissional**.
 
-## O que esta versão de teste faz
+## O que esta versão faz
 
-- **Paciente:** Health Score, as telas do protótipo, exames (envio de laudo, lançamento, evolução por indicador), fotos de antes e depois,
-  perfil completo com foto, Light, central de Privacidade.
-- **Profissional:** carteira de pacientes com alertas, ficha do paciente, anotações privadas, agenda.
+- **Contas reais no servidor** (Supabase, região São Paulo): cadastro, login e "esqueci minha senha". A conta abre igual
+  em qualquer aparelho; laudos e fotos ficam em armazenamento privado.
+- **Paciente:** Health Score, exames (envio de laudo, lançamento, evolução por indicador), fotos de antes e depois,
+  perfil completo (CPF guardado cifrado), **Minha equipe** (adiciona o profissional pelo registro no conselho), Light,
+  central de Privacidade (quem acessou, cópia dos dados, exclusão da conta).
+- **Profissional:** carteira com os pacientes que o adicionaram à equipe e autorizaram o compartilhamento, alertas,
+  ficha do paciente (cada abertura fica registrada para o paciente), anotações privadas, agenda.
+- **Demonstração:** os botões "Como paciente" e "Como profissional" usam dados ilustrativos, só no aparelho.
 - Histórico de versões em `CHANGELOG.md`.
+
+## Verificar um profissional (clínica)
+
+O profissional só vê pacientes depois que a clínica confere o registro no conselho. No Supabase, **SQL Editor**:
+
+```sql
+-- ver quem está esperando
+select p.full_name, pr.council, pr.council_number, pr.council_uf, pr.specialty
+from professionals pr join profiles p on p.id = pr.id where pr.verified_at is null;
+
+-- liberar (troque pelo registro conferido)
+update professionals set verified_at = now() where council = 'CRM' and council_number = '123456' and council_uf = 'SP';
+```
 
 ## Limites desta versão (próximos passos)
 
-- **Dados ficam só no aparelho** (localStorage e IndexedDB). A carteira do profissional mostra as contas de paciente criadas
-  no mesmo aparelho, mais pacientes fictícios na demonstração. O servidor (0.3) já está desenhado em `supabase/`.
-- **Dados clínicos de base são ilustrativos** (bioimpedância, sono e a primeira leva de exames).
-- **Light** responde com regras locais; a leitura automática de laudos e a conversa com IA ligam quando houver servidor
-  (`VITE_AI_ENDPOINT` apontando para as funções em `supabase/functions`).
-- **Anel e relógio** são simulados; **lembretes** ainda não notificam; **WhatsApp** fica para depois.
+- **Corpo, sono e treinos importados** ainda não têm fonte real: contas reais mostram só o que o paciente registra.
+  Bioimpedância lançada pela clínica e anel/relógio vêm nas próximas versões.
+- **Light** responde com regras locais; a leitura automática de laudos e a conversa com IA ligam quando as funções em
+  `supabase/functions` forem publicadas (`VITE_AI_ENDPOINT`).
+- **E-mails** (confirmação de conta e nova senha) usam o envio padrão do Supabase, limitado a poucos por hora. Antes de
+  pacientes reais: configurar SMTP próprio e religar a confirmação de e-mail.
+- **Lembretes** ainda não notificam; **WhatsApp** e **login com Google** ficam para depois.
 
 ## Documentação
 

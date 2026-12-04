@@ -102,7 +102,7 @@ function ResultsForm({ initial, onSave, onClose, title }) {
 }
 
 export default function Exames() {
-  const { showToast } = useStore();
+  const { user, showToast } = useStore();
   const [labs, setLabs] = useScreen('labs');
   const [tab, setTab] = useState('resultados');
   const [open, setOpen] = useState(null);
@@ -112,7 +112,7 @@ export default function Exames() {
   const fileRef = useRef(null);
   const docs = labs.docs || [];
 
-  const series = useMemo(() => labSeries(labs), [labs]);
+  const series = useMemo(() => labSeries(labs, { demo: !!user.demo }), [labs, user.demo]);
   const ids = ANALYTES.map((a) => a.id).filter((id) => series[id]);
   const lastDate = ids.reduce((m, id) => { const d = series[id].at(-1).date; return d > m ? d : m; }, '');
   const latest = ids.map((id) => series[id].at(-1));
@@ -131,7 +131,7 @@ export default function Exames() {
       const doc = { id: newId(), fileId, name: file.name || 'Exame', kind: isPdf ? 'pdf' : 'img', size: blob.size, uploadedAt: new Date().toISOString(), status: 'pendente' };
       setLabs((l) => ({ ...l, docs: [doc, ...(l.docs || [])] }));
       setTab('documentos');
-      showToast('Exame guardado neste aparelho.');
+      showToast(user.cloud ? 'Exame guardado na sua conta.' : 'Exame guardado neste aparelho.');
     } catch (err) { showToast(err.message || 'Não foi possível guardar o arquivo.'); }
   };
 
@@ -148,7 +148,7 @@ export default function Exames() {
 
   const readWithLight = async (doc) => {
     if (!aiAvailable) {
-      setForm({ docId: doc.id, source: 'manual', title: 'Lançar resultados', initial: { note: 'A leitura automática pelo Light é ligada quando o app passar a usar o servidor (versão 0.3). Por enquanto, copie os valores do laudo aqui.' } });
+      setForm({ docId: doc.id, source: 'manual', title: 'Lançar resultados', initial: { note: 'A leitura automática pelo Light ainda está sendo ligada. Por enquanto, copie os valores do laudo aqui.' } });
       return;
     }
     setBusy(doc.id);
@@ -168,7 +168,7 @@ export default function Exames() {
   };
   const openDoc = async (doc) => {
     const blob = await getFile(doc.fileId);
-    if (!blob) return showToast('Arquivo não encontrado neste aparelho.');
+    if (!blob) return showToast('Arquivo não encontrado.');
     if (doc.kind === 'pdf') { const u = URL.createObjectURL(blob); window.open(u, '_blank'); setTimeout(() => URL.revokeObjectURL(u), 60000); }
     else setPreview(doc);
   };

@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useScreen, useStore, readAccountData } from '../store.jsx';
+import { useEffect, useState } from 'react';
+import { useScreen, useStore } from '../store.jsx';
 import { Avatar, Icon, Ring, TopBack } from '../components/ui.jsx';
-import { loadCarteira, logAccess } from '../carteira.js';
+import { useCarteira, logAccess } from '../carteira.js';
 import { PillarList, ScoreTrend } from './Score.jsx';
 import { TrendChart } from './Exames.jsx';
 import { ANALYTE, ANALYTES, fmtDate, fmtVal, labSeries, labStatus } from '../clinical.js';
@@ -14,32 +14,33 @@ const STATUS = { low: 'Abaixo', high: 'Acima', ok: 'Na faixa' };
 export default function Paciente() {
   const { user } = useStore();
   const id = new URLSearchParams(location.hash.split('?')[1] || '').get('id') || '';
-  const p = useMemo(() => loadCarteira({ includeSynthetic: !!user.demo }).find((x) => x.id === id), [id, user.demo]);
-  const data = useMemo(() => (p?.local ? readAccountData(p.id) : null), [p]);
+  const { list, loading } = useCarteira(user);
+  const p = list.find((x) => x.id === id);
+  const data = p?.data || null;
   const [notes, setNotes] = useScreen('proNotes');
   const [draft, setDraft] = useState('');
   const [sel, setSel] = useState(null);
 
-  useEffect(() => { if (p) logAccess(p.id, user); }, [p?.id]); // eslint-disable-line
+  useEffect(() => { if (p) logAccess(p.id, user, !!p.cloud); }, [p?.id]); // eslint-disable-line
 
   if (!p) {
     return (
       <div className="screen">
-        <TopBack eyebrow="Carteira" title="Paciente" />
-        <main className="scroll"><p className="note">Paciente não encontrado ou sem autorização de compartilhamento.</p></main>
+        <TopBack eyebrow="Carteira" title="Paciente" back="#/" />
+        <main className="scroll"><p className="note" role="status">{loading ? 'Carregando…' : 'Paciente não encontrado ou sem autorização de compartilhamento.'}</p></main>
       </div>
     );
   }
 
-  const series = data ? labSeries(data.labs) : Object.fromEntries(p.snap.labs.map((l) => [l.analyte, [l]]));
+  const series = data ? labSeries(data.labs, { demo: !!p.user?.demo }) : Object.fromEntries(p.snap.labs.map((l) => [l.analyte, [l]]));
   const latest = ANALYTES.filter((a) => series[a.id]).map((a) => ({ a, list: series[a.id], last: series[a.id].at(-1) }));
   const off = latest.filter((x) => labStatus(x.a.id, x.last.value) !== 'ok');
-  const hist = p.local ? scoreHistory(p.user, data) : [];
+  const hist = data ? scoreHistory(p.user, data) : [];
   const docs = data?.labs?.docs || [];
   const photos = (data?.bodyPhotos?.items || []).length;
   const moods = Object.entries(data?.mood || {}).sort().slice(-7);
   const myNotes = (notes[p.id] || []);
-  const age = p.age || ageFrom(p.user?.profile?.birth);
+  const age = p.age || ageFrom(p.birth);
   const selA = sel && ANALYTE[sel];
 
   const addNote = (e) => {
@@ -104,10 +105,10 @@ export default function Paciente() {
         </section>
 
         <section aria-label="Rotina" className="grid2">
-          <div className="stat"><span className="k">Sono (média)</span><span className="v">{(p.snap.sleep.hours.reduce((a, b) => a + b, 0) / p.snap.sleep.hours.length).toFixed(1).replace('.', ',')} h</span><span className="d">pontuação {p.snap.sleep.score}</span></div>
-          <div className="stat"><span className="k">Movimento</span><span className="v">{p.snap.activity.minutes} min</span><span className="d">{p.snap.activity.workouts} treinos na semana</span></div>
+          <div className="stat"><span className="k">Sono (média)</span><span className="v">{p.snap.sleep ? (p.snap.sleep.hours.reduce((a, b) => a + b, 0) / p.snap.sleep.hours.length).toFixed(1).replace('.', ',') + ' h' : '—'}</span><span className="d">{p.snap.sleep ? 'pontuação ' + p.snap.sleep.score : 'sem anel ou relógio'}</span></div>
+          <div className="stat"><span className="k">Movimento</span><span className="v">{p.snap.activity ? p.snap.activity.minutes + ' min' : '—'}</span><span className="d">{p.snap.activity ? p.snap.activity.workouts + ' treinos na semana' : 'sem treinos registrados'}</span></div>
           <div className="stat"><span className="k">Hidratação</span><span className="v">{p.snap.water.days.filter((d) => d.ml >= p.snap.water.goal).length}/7</span><span className="d">dias na meta</span></div>
-          <div className="stat"><span className="k">Corpo</span><span className="v">{String(p.snap.body.fat).replace('.', ',')}%</span><span className="d">gordura · cintura {String(p.snap.body.waist).replace('.', ',')} cm</span></div>
+          <div className="stat"><span className="k">Corpo</span><span className="v">{p.snap.body ? String(p.snap.body.fat).replace('.', ',') + '%' : '—'}</span><span className="d">{p.snap.body ? 'gordura · cintura ' + String(p.snap.body.waist).replace('.', ',') + ' cm' : 'sem avaliação lançada'}</span></div>
         </section>
 
         {moods.length > 0 && (
@@ -116,7 +117,7 @@ export default function Paciente() {
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{moods.map(([d, m]) => <span key={d} className="pill">{fmtDate(d).slice(0, 5)} · {m.value}</span>)}</div>
           </section>
         )}
-        {photos > 0 && <p className="note">O paciente tem {photos} foto{photos > 1 ? 's' : ''} de antes e depois. Na versão com servidor, você poderá vê-las aqui com a autorização dele.</p>}
+        {photos > 0 && <p className="note">O paciente tem {photos} foto{photos > 1 ? 's' : ''} de antes e depois. As fotos ficam privadas com o paciente.</p>}
 
         <section aria-label="Anotações privadas" className="card">
           <h2 className="h2s">Suas anotações</h2>

@@ -40,6 +40,15 @@ Testado num PostgreSQL 16: equipe vinculada vê, profissional de fora não vê, 
 3. Paciente confere → app grava em `lab_results` com `source = 'ia'` e `document_id`; documento vira `lido`.
 4. Gráficos de evolução, Health Score e carteira do profissional passam a usar os novos valores.
 
-## Da versão de teste para o banco (0.3)
+## Como o app usa o banco (0.3)
 
-Hoje os dados ficam no aparelho (`localStorage` + `IndexedDB`) com o mesmo formato lógico. A migração troca a camada `src/store.jsx` por chamadas ao Supabase sem mudar as telas.
+- `src/cloud.js` concentra todas as chamadas ao Supabase; `src/store.jsx` mantém a mesma interface para as telas.
+- **Perfil** → `profiles`, `health_profiles`, `professionals`, `consents` (CPF só via `set_cpf()`, cifrado).
+- **Estado das telas** → `app_state` (uma linha por usuário e assunto, JSON). A equipe lê só os assuntos clínicos
+  (água, humor, medicação, exames, treinos, agenda, fotos, histórico do score), nunca a conversa com o Light.
+- **Exames lançados** também vão para `lab_results` (chave `client_id`), para consultas por indicador.
+- **Arquivos** → buckets `exams`, `body-photos`, `avatars`, caminho `{id do paciente}/{id do arquivo}`; IndexedDB vira cópia local.
+- **Equipe** → o paciente insere/remove em `care_team` (`find_professional()`, `my_team()`); a carteira lê `care_team`,
+  `profiles` e `app_state`, e cada abertura da ficha chama `log_view()`.
+- **Privacidade** → `my_access_log()` e `delete_my_account()`.
+- Scripts em ordem: `supabase/migrations/0001` a `0004`, rodados no SQL Editor.

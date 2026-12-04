@@ -45,9 +45,9 @@ export const fmtVal = (v) => (Math.abs(v) >= 1000 ? Math.round(v).toLocaleString
 export const fmtDate = (iso) => iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4);
 export const fmtDateShort = (iso) => iso.slice(8, 10) + '/' + iso.slice(5, 7);
 
-/* Todos os resultados do paciente (ilustrativos + enviados/lançados), agrupados por indicador e ordenados por data */
-export function labSeries(labsState) {
-  const all = [...BASE_LABS, ...((labsState && labsState.results) || [])];
+/* Resultados do paciente agrupados por indicador e ordenados por data (na demonstração, somados aos ilustrativos) */
+export function labSeries(labsState, { demo = false } = {}) {
+  const all = [...(demo ? BASE_LABS : []), ...((labsState && labsState.results) || [])];
   const by = {};
   for (const r of all) (by[r.analyte] = by[r.analyte] || []).push(r);
   for (const k in by) by[k].sort((a, b) => a.date.localeCompare(b.date));
@@ -70,7 +70,9 @@ export const WATER_GOAL = 2600;
 const DEMO_WATER_PAST = [2700, 2400, 2650, 2900, 2600, 2750]; // 6 dias anteriores (só na conta de demonstração)
 export const MOODS = ['Exausta', 'Cansada', 'Ok', 'Bem', 'Ótima'];
 
-/* Retrato do paciente a partir dos dados salvos da conta */
+/* Retrato do paciente a partir dos dados salvos da conta.
+ * Conta real: só o que foi registrado (pilar sem dados fica de fora do score).
+ * Demonstração: completa com corpo, sono, treinos e adesão ilustrativos. */
 export function snapshotFromData(d, { demo } = {}) {
   const water = d.water || {};
   const days = [];
@@ -83,18 +85,32 @@ export function snapshotFromData(d, { demo } = {}) {
   const moodMap = d.mood || {};
   const moods = [];
   for (let i = 6; i >= 0; i--) { const v = moodMap[daysAgoKey(i)]?.value; if (v) moods.push(MOODS.indexOf(v) + 1); }
-  const added = (d.exercicios?.added || []);
-  const extraMin = added.reduce((a, h) => a + (h.min || 0), 0);
+  const added = d.exercicios?.added || [];
+  const weekAgo = daysAgoKey(6);
+  const recent = demo ? added : added.filter((h) => h.at && h.at.slice(0, 10) >= weekAgo);
+  const extraMin = recent.reduce((a, h) => a + (h.min || 0), 0);
   const medsMap = d.medsToday || {};
   const takenToday = Object.values(medsMap[todayKey()]?.taken || {}).filter(Boolean).length;
-  const series = labSeries(d.labs);
+  const series = labSeries(d.labs, { demo });
+  if (demo) {
+    return {
+      body: { fat: BODY.gordura[5], fatGoal: BODY.fatGoal, waist: BODY.cintura[5], weight: BODY.peso[5], weightDelta: BODY.peso[5] - BODY.peso[0] },
+      labs: latestLabs(series),
+      sleep: { hours: SLEEP_HOURS, score: SLEEP_SCORES[6] },
+      water: { days, goal: WATER_GOAL },
+      activity: { minutes: 150 + extraMin, workouts: 3 + added.length },
+      mood: moods,
+      adherence: { taken: 32 + takenToday, total: 34 + takenToday },
+    };
+  }
+  const medDays = Object.entries(medsMap).filter(([k]) => k >= weekAgo);
   return {
-    body: { fat: BODY.gordura[5], fatGoal: BODY.fatGoal, waist: BODY.cintura[5], weight: BODY.peso[5], weightDelta: BODY.peso[5] - BODY.peso[0] },
+    body: null,
     labs: latestLabs(series),
-    sleep: { hours: SLEEP_HOURS, score: SLEEP_SCORES[6] },
+    sleep: null,
     water: { days, goal: WATER_GOAL },
-    activity: { minutes: 150 + extraMin, workouts: 3 + added.length },
+    activity: recent.length ? { minutes: extraMin, workouts: recent.length } : null,
     mood: moods,
-    adherence: { taken: 32 + takenToday, total: 34 + takenToday },
+    adherence: medDays.length ? { taken: medDays.filter(([, v]) => Object.values(v?.taken || {}).some(Boolean)).length, total: medDays.length } : null,
   };
 }

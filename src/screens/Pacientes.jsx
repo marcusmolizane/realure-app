@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useStore, firstName } from '../store.jsx';
 import { Avatar, Icon, Ring } from '../components/ui.jsx';
-import { loadCarteira } from '../carteira.js';
+import { useCarteira } from '../carteira.js';
+import { ageFrom } from '../format.js';
 import { apptDM, greeting } from '../data.js';
 
 const FILTERS = [['todos', 'Todos'], ['atencao', 'Precisam de atenção'], ['semana', 'Consulta na semana'], ['sem', 'Sem retorno']];
@@ -11,7 +12,8 @@ export default function Pacientes() {
   const { user } = useStore();
   const [q, setQ] = useState('');
   const [f, setF] = useState('todos');
-  const all = useMemo(() => loadCarteira({ includeSynthetic: !!user.demo }), [user.demo]);
+  const { list: all, loading, error } = useCarteira(user);
+  const waiting = user.cloud && !user.pro?.verified;
   const in7 = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
 
   const list = all.filter((p) => {
@@ -54,7 +56,7 @@ export default function Pacientes() {
               <Avatar user={p} size={44} fontSize={15} />
               <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
                 <span style={{ fontSize: 16, fontWeight: 600 }}>{p.name}</span>
-                <span className="small muted">{[p.age && p.age + ' anos', p.plan, p.next ? `retorno ${apptDM(p.next)} ${p.next.time}` : null].filter(Boolean).join(' · ')}</span>
+                <span className="small muted">{[(p.age || ageFrom(p.birth)) && (p.age || ageFrom(p.birth)) + ' anos', p.plan, p.next ? `retorno ${apptDM(p.next)} ${p.next.time}` : null].filter(Boolean).join(' · ')}</span>
               </div>
               <div style={{ position: 'relative', width: 48, height: 48, flexShrink: 0 }}>
                 <Ring pct={p.hs.score || 0} size={48} width={3} label={`Health Score ${p.hs.score ?? 'sem dados'}`} />
@@ -68,11 +70,18 @@ export default function Pacientes() {
             )}
           </a>
         ))}
-        {!list.length && (
+        {loading && <p className="note" role="status">Carregando pacientes…</p>}
+        {error && <p className="error" role="alert">{error}</p>}
+        {waiting && (
+          <section className="card" style={{ background: 'var(--peach)', borderColor: 'transparent' }}>
+            <p style={{ margin: 0, fontSize: 14, lineHeight: 1.45 }}><strong>Seu registro está aguardando verificação.</strong> A clínica confere o {user.pro?.council} {user.pro?.number}/{user.pro?.uf} e libera o acesso. Até lá, os pacientes podem adicionar você à equipe, mas os dados deles ainda não aparecem aqui.</p>
+          </section>
+        )}
+        {!loading && !list.length && (
           <div className="card" style={{ alignItems: 'center', textAlign: 'center' }}>
             <Icon.people />
             <p style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>{all.length ? 'Nenhum paciente neste filtro' : 'Sua carteira está vazia'}</p>
-            <p className="note">{all.length ? 'Tente outro filtro ou busca.' : 'Os pacientes aparecem aqui quando se vinculam a você e autorizam o compartilhamento dos dados. Nesta versão de teste, contas de paciente criadas neste aparelho aparecem automaticamente.'}</p>
+            <p className="note">{all.length ? 'Tente outro filtro ou busca.' : user.cloud ? `Os pacientes aparecem aqui quando adicionam você em Perfil → Minha equipe, buscando pelo seu registro (${user.pro?.council} ${user.pro?.number}/${user.pro?.uf}), e autorizam o compartilhamento dos dados.` : 'Os pacientes aparecem aqui quando se vinculam a você e autorizam o compartilhamento dos dados.'}</p>
           </div>
         )}
         <p className="row note" style={{ gap: 6, alignItems: 'flex-start' }}><Icon.lock />Você vê apenas pacientes que autorizaram o compartilhamento. Cada acesso fica registrado para o paciente (LGPD).</p>

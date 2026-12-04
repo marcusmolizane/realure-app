@@ -1,4 +1,4 @@
-import { useScreen } from '../store.jsx';
+import { useScreen, useStore } from '../store.jsx';
 import { Bars, Ring, Switch, Top } from '../components/ui.jsx';
 import { HealthTabs } from './Saude.jsx';
 
@@ -20,6 +20,25 @@ const WD = ['Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom', 'Seg'];
 const PHASES = [['Profundo', '1h05', 16, '#3A3620'], ['REM', '1h20', 20, '#8C8560'], ['Leve', '3h45', 56, '#FFFFFF'], ['Acordada', '30 min', 8, '#E8A77A']];
 
 export default function Sono() {
+  const { user } = useStore();
+  if (!user.demo) {
+    return (
+      <div className="screen">
+        <Top eyebrow="Pilar Mind · anel e relógio" title="Sono e sinais"><HealthTabs current="#/sono" /></Top>
+        <main className="scroll">
+          <section aria-label="Sono" className="card" style={{ alignItems: 'center', textAlign: 'center', gap: 8 }}>
+            <p style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>Nenhum anel ou relógio conectado</p>
+            <p className="note">Horas e qualidade do sono, frequência cardíaca de repouso e oxigenação chegam do seu anel ou relógio. A conexão está em preparação.</p>
+            <a href="#/dispositivos" className="btn ghost">Ver dispositivos</a>
+          </section>
+        </main>
+      </div>
+    );
+  }
+  return <SonoDemo />;
+}
+
+function SonoDemo() {
   const [s, set] = useScreen('sono');
   const key = s.metric || 'horas';
   const m = SERIES[key];

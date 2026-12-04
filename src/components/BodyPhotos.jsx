@@ -28,7 +28,7 @@ export default function BodyPhotos() {
   const save = async () => {
     try {
       const blob = await compressImage(adding.file, 1400, 0.82);
-      const fileId = await putFile(blob);
+      const fileId = await putFile(blob, 'body-photos');
       set((c) => ({ ...c, items: [...(c.items || []), { id: newId(), fileId, pose: adding.pose, date: adding.date }] }));
       setPose(adding.pose);
       setAdding(null);

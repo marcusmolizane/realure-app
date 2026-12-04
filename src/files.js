@@ -26,14 +26,31 @@ async function tx(mode, fn) {
 
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
-export async function putFile(blob) {
+/* Conta no servidor: os arquivos também vão para o armazenamento privado do Supabase; o IndexedDB vira cópia local */
+let owner = null;
+export const setFileOwner = (uid) => { owner = uid; };
+const remote = () => import('./cloud.js');
+
+/* bucket: 'exams' (laudos) ou 'body-photos' (fotos do corpo) */
+export async function putFile(blob, bucket = 'exams') {
   const id = newId();
   await tx('readwrite', (s) => s.put(blob, id));
+  if (owner) await (await remote()).uploadFile(owner, bucket, id, blob);
   return id;
 }
 
-export const getFile = (id) => tx('readonly', (s) => s.get(id));
-export const deleteFile = (id) => tx('readwrite', (s) => s.delete(id));
+export async function getFile(id) {
+  const local = await tx('readonly', (s) => s.get(id)).catch(() => null);
+  if (local || !owner) return local;
+  const blob = await (await remote()).downloadFile(owner, id);
+  if (blob) await tx('readwrite', (s) => s.put(blob, id)).catch(() => {});
+  return blob;
+}
+
+export async function deleteFile(id) {
+  await tx('readwrite', (s) => s.delete(id));
+  if (owner) await (await remote()).removeFile(owner, id).catch(() => {});
+}
 
 /* Reduz uma foto para no máximo `max` px no lado maior, em JPEG. Economiza espaço e tira metadados (EXIF, como localização). */
 export function compressImage(file, max = 1600, quality = 0.82, square = false) {
